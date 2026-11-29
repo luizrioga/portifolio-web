@@ -293,7 +293,7 @@
       after: 'Arquitetura e protótipo conceitual desenhados em 48h unindo front-end web (HTML/CSS/JS), back-end Python/FastAPI (equipe) e as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
       metric: null,
       cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop — ideação e protótipo conceitual AgTech.',
-      cardResult: 'Proposta técnica estruturada em 48 horas no NASA Space Apps Challenge com front-end HTML/CSS/JS, back-end em Python + FastAPI (conduzido por outros integrantes do grupo) e integração das APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
+      cardResult: 'Plataforma web centralizada onde o produtor informa dados do solo, cultura desejada, objetivos e restrições para receber recomendações personalizadas (manejo, rotação e consórcio de culturas), um índice estimado de sucesso e o histórico regional de chuvas, secas, temperatura e radiação solar.',
       highlights: [
         { k: 'APIS UTILIZADAS', v: 'Gemini · Embrapa · NASA POWER · OSM' },
         { k: 'FRONT-END', v: 'HTML · CSS · JavaScript' },
@@ -302,11 +302,11 @@
       name: 'AGROBIT · NASA Space Apps',
       shortTag: 'Hackathon · 48h',
       category: 'Maratona Global / Ideação / Arquitetura & APIs',
-      summary: 'Participação de 48 horas no NASA Space Apps Challenge com a equipe Bitmindop — ideação e protótipo conceitual AgTech reunindo front-end em HTML/CSS/JS, back-end em Python + FastAPI (desenvolvido por outros integrantes da equipe) e as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
+      summary: 'Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA” — ideação e protótipo conceitual cruzando dados oficiais da Embrapa, séries climáticas da NASA e parâmetros do solo informados pelo produtor.',
       problem: 'No desafio do hackathon, partimos da dificuldade de pequenos produtores em cruzar dados geográficos, meteorológicos e agronômicos dispersos em plataformas diferentes.',
       built: 'Durante as 48 horas com a equipe Bitmindop, atuei na concepção da ideia, no desenho da arquitetura e no front-end em HTML, CSS e JavaScript, enquanto outros integrantes do grupo desenvolveram o back-end em Python com FastAPI conectando as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
       role: 'Ideação colaborativa, arquitetura de integração das APIs, apoio ao front-end (HTML/CSS/JS) e pitch — com back-end em Python + FastAPI desenvolvido por outros membros da equipe.',
-      stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
+      stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Git & GitHub', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
       deliverables: [
         'Concepção, arquitetura técnica e pitch da proposta AGROBIT em 48 horas (equipe Bitmindop)',
         'Front-end em HTML, CSS e JavaScript conectado ao back-end em Python + FastAPI (equipe)',
