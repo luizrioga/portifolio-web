@@ -286,36 +286,36 @@
       isDemo: false,
       period: '2026 · NASA SPACE APPS',
       scope: 'Hackathon 48h · APIs Abertas · Web · FastAPI',
-      roleShort: 'Ideação em equipe · Front-end & Arquitetura',
+      roleShort: 'Ideação em equipe · Front-end & Solo',
       resultLabel: 'CONCEITO & PROTÓTIPO 48H //',
       repoUrl: 'https://github.com/batmit/Nasa-Space-Apps',
-      before: 'Pequenos e médios produtores enfrentam fontes geográficas, climáticas e agronômicas dispersas — e muitas vezes não possuem dados precisos do próprio solo.',
-      after: 'Plataforma web centralizada somada ao conceito de um protótipo de coleta de dados do solo — fornecendo medições mais precisas caso o produtor não conheça sua terra, integradas às APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
+      before: 'Informações fragmentadas entre portais técnicos e falta de dados precisos sobre o próprio terreno.',
+      after: 'Centralizar a consulta em uma única interface web, somada ao protótipo de coleta de solo em campo para gerar recomendações práticas sob medida.',
       metric: null,
-      cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop — ideação e protótipo conceitual AgTech.',
-      cardResult: 'Plataforma web centralizada onde o produtor informa dados do solo (ou conta com o conceito de protótipo de coleta local para leituras mais precisas), cultura desejada, objetivos e restrições — recebendo recomendações personalizadas de manejo, rotação e consórcio de culturas, índice estimado de sucesso e histórico regional de chuvas, secas, temperatura e radiação solar.',
+      cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop em uma proposta AgTech com dados abertos e protótipo de solo.',
+      cardResult: 'Uma plataforma web centralizada onde o produtor informa dados do solo (ou usa o protótipo de coleta local para medições mais precisas), a cultura desejada, objetivos e restrições. Como retorno, recebe recomendações de manejo, rotação e consórcio de culturas, um índice estimado de sucesso e o histórico regional de chuvas, secas, temperatura e radiação solar.',
       highlights: [
         { k: 'APIS UTILIZADAS', v: 'Gemini · Embrapa · NASA POWER · OSM' },
-        { k: 'FRONT-END & SOLO', v: 'HTML · CSS · JS · Protótipo Solo' },
+        { k: 'FRONT-END & SOLO', v: 'HTML · CSS · JS · Protótipo de Solo' },
         { k: 'BACK-END (EQUIPE)', v: 'Python · FastAPI' }
       ],
       name: 'AGROBIT · NASA Space Apps',
       shortTag: 'Hackathon · 48h',
       category: 'Maratona Global / Ideação / Arquitetura & APIs',
-      summary: 'Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA” — ideação e protótipo conceitual cruzando dados oficiais da Embrapa, séries climáticas da NASA e parâmetros do solo (informados pelo usuário ou coletados via conceito de protótipo em campo).',
-      problem: 'No desafio do hackathon, partimos da dificuldade de pequenos produtores em cruzar dados geográficos, climáticos e agronômicos dispersos — agravada quando o produtor não conhece com precisão os parâmetros do próprio solo.',
-      built: 'Durante as 48 horas com a equipe Bitmindop, atuei na concepção da plataforma web centralizada, no conceito do protótipo de coleta de dados do solo e no front-end em HTML, CSS e JavaScript, enquanto outros integrantes desenvolveram o back-end em Python com FastAPI conectando as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
-      role: 'Ideação da plataforma centralizada, concepção do protótipo de coleta de dados do solo, apoio ao front-end (HTML/CSS/JS) e pitch — com back-end em Python + FastAPI desenvolvido por outros membros da equipe.',
+      summary: 'Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop, no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA”. Em 48 horas, estruturamos a ideia e o protótipo conceitual de uma ferramenta de apoio ao pequeno produtor.',
+      problem: 'Pequenos produtores lidam com dados geográficos, climáticos e agronômicos espalhados em fontes complexas. O cenário piora quando não existe uma análise recente do solo, o que dificulta planejar o plantio com segurança.',
+      built: 'Atuei na concepção da plataforma centralizada, no conceito do protótipo de coleta de solo e no front-end em HTML, CSS e JavaScript. Outros integrantes da equipe desenvolveram o back-end em Python com FastAPI responsável por conectar as quatro APIs.',
+      role: 'Ideação do produto, desenho do fluxo entre plataforma e protótipo de solo, apoio ao front-end e estruturação do pitch.',
       stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Git & GitHub', 'Conceito IoT (Solo)', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
       deliverables: [
-        'Concepção da plataforma web centralizada e pitch da proposta AGROBIT em 48h (equipe Bitmindop)',
-        'Conceito de protótipo de coleta direta de dados do solo para maior precisão quando o produtor não possui análise prévia',
-        'Front-end em HTML, CSS e JavaScript integrado ao back-end em Python + FastAPI (equipe) e às APIs OpenStreetMap, NASA POWER, Embrapa e Gemini',
-        'Código da maratona publicado em repositório aberto no GitHub'
+        'Desenho do fluxo completo da plataforma web centralizada e defesa no pitch final',
+        'Concepção do protótipo de medição local de solo para produtores sem laudo técnico',
+        'Integração do front-end (HTML/CSS/JS) ao back-end em Python e FastAPI desenvolvido pela equipe',
+        'Versionamento colaborativo em Git e GitHub com código aberto da maratona'
       ],
       learnings: [
-        'Combinar dados de satélite (NASA) com a proposta de coleta local do solo torna as recomendações muito mais aderentes à realidade de quem não tem laudo técnico.',
-        'Dividir responsabilidades entre front-end, back-end (Python/FastAPI), conceito de hardware e integração de APIs sob prazo de 48h acelera decisões técnicas e defesa de pitch.'
+        'Unir dados de satélite a uma proposta de medição local do solo torna a recomendação muito mais útil para quem trabalha no campo sem laudo prévio.',
+        'Em 48 horas, dividir bem front-end, back-end, conceito de hardware e pitch vale mais do que tentar abraçar um escopo grande demais.'
       ]
     }
   };
@@ -3598,12 +3598,12 @@
 
   function bindAgrobitInteractive() {
     bindIsometricWidget('agrobit', [
-      { code: '01', name: 'Plataforma Web', tech: 'HTML · CSS · JS', desc: 'Interface centralizada para informar cultura, objetivos, restrições e visualizar recomendações e histórico climático.', io: 'Produtor → Parâmetros & mapa' },
-      { code: '02', name: 'Protótipo de Solo', tech: 'Conceito IoT', desc: 'Conceito de dispositivo de coleta direta de dados do solo em campo para garantir precisão caso o produtor não conheça sua terra.', io: 'Solo local → Leitura precisa' },
-      { code: '03', name: 'OSM & NASA POWER', tech: 'Geo & Clima', desc: 'Delimitação da área no OpenStreetMap e histórico regional de chuvas, secas, temperatura e radiação solar pela NASA POWER.', io: 'Lat/Lon → Histórico climático' },
-      { code: '04', name: 'API da Embrapa', tech: 'Base Agronômica', desc: 'Referências oficiais de solo e práticas agrícolas para embasar manejo, rotação e consórcio de culturas.', io: 'Região → Referência técnica' },
-      { code: '05', name: 'Python & FastAPI', tech: 'Back-End · Equipe', desc: 'Camada de back-end em Python com FastAPI desenvolvida por outros membros do grupo para orquestrar as chamadas às APIs.', io: 'Requisições → APIs integradas' },
-      { code: '06', name: 'Gemini API', tech: 'Síntese & Índice', desc: 'Consolidação dos dados para gerar recomendações personalizadas de manejo e o índice estimado de sucesso.', io: 'Multi-fontes → Plano & índice' }
+      { code: '01', name: 'Plataforma Web', tech: 'HTML · CSS · JS', desc: 'Interface centralizada onde o produtor marca a área, informa metas e restrições e acompanha o plano gerado.', io: 'Produtor → Consulta web' },
+      { code: '02', name: 'Protótipo de Solo', tech: 'Conceito IoT', desc: 'Dispositivo conceitual para medir parâmetros do solo direto no terreno, evitando estimativas vagas quando não há análise prévia.', io: 'Solo local → Medição precisa' },
+      { code: '03', name: 'OSM & NASA POWER', tech: 'Geo & Clima', desc: 'O OpenStreetMap fornece latitude e longitude do lote, enquanto a NASA POWER retorna o histórico de chuvas, secas, temperatura e radiação.', io: 'Coordenadas → Clima regional' },
+      { code: '04', name: 'API da Embrapa', tech: 'Base Agronômica', desc: 'Consulta a referências técnicas oficiais de solo e cultivo para embasar o manejo, a rotação e o consórcio de culturas.', io: 'Região → Base agronômica' },
+      { code: '05', name: 'Python & FastAPI', tech: 'Back-End · Equipe', desc: 'Serviço desenvolvido por outros integrantes do grupo para receber as entradas do front-end e orquestrar as chamadas às APIs.', io: 'Front-end → APIs integradas' },
+      { code: '06', name: 'Gemini API', tech: 'Síntese & Índice', desc: 'Cruza os dados coletados para montar recomendações claras de manejo e calcular o índice estimado de sucesso.', io: 'Dados cruzados → Plano & índice' }
     ], 'CAMADA');
   }
 
