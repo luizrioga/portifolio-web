@@ -1454,12 +1454,12 @@
     if (!carouselEl || !viewport || !track || !dotsWrap || !PROJECTS.length) return;
 
     const BIGBAG_NODES = [
-      { code: '01', name: 'Sistema Web', tag: 'HTML · CSS · JS', detail: 'Interface de chão de fábrica para registro diário de triagem, estoque, backlog e chegadas.', io: 'Operação → Registro estruturado' },
-      { code: '02', name: 'Firebase', tag: 'Banco em Nuvem', detail: 'Sincronização em tempo real dos lotes triados, substituindo controles fragmentados.', io: 'Formulário → Base central' },
-      { code: '03', name: 'Cloudflare R2', tag: 'Storage', detail: 'Armazenamento de evidências e anexos operacionais integrados diretamente aos registros.', io: 'Evidências → Armazenamento seguro' },
-      { code: '04', name: 'Gemini API', tag: 'IA Aplicada', detail: 'Síntese automática dos dados de triagem em texto executivo pronto para leitura rápida.', io: 'Dados brutos → Resumo semanal' },
-      { code: '05', name: 'Power Automate', tag: 'Automação', detail: 'Orquestração do disparo recorrente sem dependência de montagem manual de relatórios.', io: 'Gatilho → Fluxo automático' },
-      { code: '06', name: 'Envio Semanal', tag: 'Visibilidade', detail: 'Distribuição semanal de estoque, backlog e chegadas para os interessados da empresa.', io: 'Indicadores → Equipe alinhada' }
+      { code: '01', name: 'Sistema Web', short: 'Web App', tag: 'HTML · CSS · JS', detail: 'Interface de chão de fábrica para registro diário de triagem, estoque, backlog e chegadas.', io: 'Operação → Registro estruturado' },
+      { code: '02', name: 'Firebase', short: 'Firebase', tag: 'Banco em Nuvem', detail: 'Sincronização em tempo real dos lotes triados, substituindo controles fragmentados.', io: 'Formulário → Base central' },
+      { code: '03', name: 'Cloudflare R2', short: 'Cloud R2', tag: 'Storage', detail: 'Armazenamento de evidências e anexos operacionais integrados diretamente aos registros.', io: 'Evidências → Armazenamento seguro' },
+      { code: '04', name: 'Gemini API', short: 'Gemini IA', tag: 'IA Aplicada', detail: 'Síntese automática dos dados de triagem em texto executivo pronto para leitura rápida.', io: 'Dados brutos → Resumo semanal' },
+      { code: '05', name: 'Power Automate', short: 'Automate', tag: 'Automação', detail: 'Orquestração do disparo recorrente sem dependência de montagem manual de relatórios.', io: 'Gatilho → Fluxo automático' },
+      { code: '06', name: 'Envio Semanal', short: 'Semanal', tag: 'Visibilidade', detail: 'Distribuição semanal de estoque, backlog e chegadas para os interessados da empresa.', io: 'Indicadores → Equipe alinhada' }
     ];
 
     const FRETEFY_NODES = [
@@ -1486,13 +1486,42 @@
           </div>`;
       } else if (p.id === 'bigbag') {
         mediaInner = `
-          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#38BDF8]/35 bg-[#070A0D] flex items-center justify-center p-1">
-            <img src="assets/bigbag-app.png?v=20261128a" alt="Interface do sistema de Triagem de Big Bags" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-left-top rounded-[10px] select-none" />
+          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#38BDF8]/35 bg-[#070A0D] p-2.5 flex flex-col justify-between">
+            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              ${BIGBAG_NODES.map((n, i) => `
+                <div class="px-2 py-1.5 rounded-lg border ${i === 0 ? 'bg-[#38BDF8]/12 border-[#38BDF8]/45' : 'bg-[#0D1116] border-white/10'}">
+                  <div class="font-mono text-[8px] font-semibold text-[#38BDF8] leading-none">${n.code}</div>
+                  <div class="font-display text-[10px] font-bold text-ink truncate leading-tight mt-0.5">${n.short || n.name}</div>
+                </div>`).join('')}
+            </div>
+            <div class="flex items-center justify-between gap-2 font-mono text-[8.5px] uppercase tracking-wider text-muted pt-0.5">
+              <span class="truncate">ARQUITETURA · 06 CAMADAS</span>
+              <span class="text-[#38BDF8] shrink-0">WEB → IA</span>
+            </div>
           </div>`;
       } else if (p.id === 'fretefy') {
         mediaInner = `
-          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#F59E0B]/35 bg-[#090806] flex items-center justify-center p-1">
-            <img src="assets/fretefy-panel.png?v=20261128a" alt="Painel BI de carregamento Fretefy" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-top rounded-[10px] select-none" />
+          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#F59E0B]/35 bg-[#0B0907] p-2.5 flex flex-col justify-between">
+            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${FRETEFY_NODES.map((n, i) => `
+                <div class="px-2.5 py-1.5 rounded-lg border ${i === 0 ? 'bg-[#F59E0B]/12 border-[#F59E0B]/45' : 'bg-[#120F0A] border-white/10'}">
+                  <div class="flex items-center justify-between gap-1 font-mono text-[8px] leading-none">
+                    <span class="font-semibold text-[#F59E0B]">${n.code}</span>
+                    <span class="text-muted truncate">${n.tag}</span>
+                  </div>
+                  <div class="font-display text-[10.5px] font-bold text-ink truncate leading-tight mt-0.5">${n.name}</div>
+                </div>`).join('')}
+            </div>
+            <div class="flex items-center justify-between gap-2 font-mono text-[8.5px] uppercase tracking-wider text-muted pt-0.5">
+              <span class="truncate">PIPELINE ETL · 04 ESTÁGIOS</span>
+              <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
+            </div>
           </div>`;
       } else {
         mediaInner = `
@@ -1547,44 +1576,43 @@
         return `
           <div class="h-full flex flex-col justify-between gap-3.5 rounded-2xl bg-[#070A0D] border border-[#38BDF8]/30 p-4 lg:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-              <span class="text-[#38BDF8] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] acad-node-pulse"></span>ECOSSISTEMA WEB · BIG BAGS</span>
-              <div class="inline-flex p-0.5 rounded-lg bg-carbon border hairline-dark text-[9.5px]">
-                <button type="button" data-deck-bb-view="ui" class="px-2.5 py-1 rounded bg-[#38BDF8] text-[#050606] font-semibold transition-colors cursor-pointer">Interface</button>
-                <button type="button" data-deck-bb-view="arch" class="px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer">Arquitetura (06)</button>
-              </div>
+              <span class="text-[#38BDF8] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] acad-node-pulse"></span>ARQUITETURA EM NUVEM · BIG BAGS</span>
+              <span data-deck-bb-step class="px-2.5 py-1 rounded-lg bg-carbon border border-[#38BDF8]/30 text-[#38BDF8] text-[9.5px] font-semibold">CAMADA 01 / 06</span>
             </div>
 
-            <div data-deck-bb-panel="ui" class="flex-1 flex flex-col justify-between gap-3">
-              <div class="relative rounded-xl overflow-hidden border border-[#38BDF8]/30 bg-[#070A0D] flex-1 min-h-[285px] flex items-center justify-center p-1.5 group/bb">
-                <img src="assets/bigbag-app.png?v=20261128a" alt="Interface executiva do sistema de Triagem de Big Bags" loading="lazy" decoding="async" draggable="false" class="w-full h-full max-h-[335px] object-contain rounded-lg group-hover/bb:scale-[1.015] transition-transform duration-500 select-none" />
-              </div>
-              <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-                <span>Visão Executiva em tempo real · triagem, estoque e backlog</span>
-                <span class="text-[#38BDF8] shrink-0">FIREBASE · R2 · IA</span>
-              </div>
+            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent"></div>
             </div>
 
-            <div data-deck-bb-panel="arch" class="hidden flex-1 flex-col justify-between gap-3">
-              <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-                <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent"></div>
+            <div class="relative flex-1 rounded-xl border border-white/[0.06] bg-[#0A0E13]/80 p-3 lg:p-3.5 flex flex-col justify-center gap-2.5">
+              <div class="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80 px-0.5">
+                <span>FLUXO EM NUVEM · 01 → 06</span>
+                <span class="text-[#38BDF8]/80">OPERAÇÃO → ENVIO</span>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 ${BIGBAG_NODES.map((n, i) => `
-                  <button type="button" data-deck-bb="${i}" data-active="${i === 0}" style="--node-accent:#38BDF8;" class="stage-node-btn text-left p-3 rounded-xl bg-[#0D1116] border border-white/10 space-y-1 cursor-pointer">
-                    <div class="flex items-center justify-between font-mono text-[9.5px]">
+                  <button type="button" data-deck-bb="${i}" data-active="${i === 0}" aria-pressed="${i === 0}" style="--node-accent:#38BDF8;" class="stage-node-btn text-left p-3.5 rounded-xl bg-[#0D1218] border border-white/10 space-y-1.5 cursor-pointer">
+                    <div class="flex items-center justify-between gap-1.5 font-mono text-[9.5px]">
                       <span class="text-[#38BDF8] font-semibold">${n.code}</span>
                       <span class="text-muted truncate">${n.tag}</span>
                     </div>
-                    <div class="font-display text-xs font-bold text-ink leading-tight">${n.name}</div>
+                    <div class="font-display text-xs sm:text-[13px] font-bold text-ink leading-tight">${n.name}</div>
+                    <div class="font-mono text-[9px] text-muted/80 truncate">${n.io}</div>
                   </button>`).join('')}
               </div>
-              <div data-deck-bb-readout class="p-3.5 rounded-xl bg-carbon border border-[#38BDF8]/30 space-y-1.5">
-                <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                  <span class="text-[#38BDF8] font-semibold">CAMADA ${first.code} // ${first.name.toUpperCase()}</span>
-                  <span class="text-muted truncate">${first.io}</span>
-                </div>
-                <p class="text-xs text-ink/85 leading-relaxed">${first.detail}</p>
+            </div>
+
+            <div data-deck-bb-readout class="p-4 rounded-xl bg-carbon border border-[#38BDF8]/35 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                <span class="text-[#38BDF8] font-semibold">CAMADA ${first.code} // ${first.name.toUpperCase()}</span>
+                <span class="text-muted truncate">${first.io}</span>
               </div>
+              <p class="text-[12.5px] text-ink/85 leading-relaxed">${first.detail}</p>
+            </div>
+
+            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/75 flex items-center justify-between gap-2">
+              <span class="truncate">Clique nas camadas para inspecionar entradas e saídas</span>
+              <span class="text-[#38BDF8] shrink-0">FIREBASE · R2 · IA</span>
             </div>
           </div>`;
       }
@@ -1594,44 +1622,43 @@
         return `
           <div class="h-full flex flex-col justify-between gap-3.5 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-4 lg:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-              <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>AUTOMAÇÃO ETL · FRETEFY</span>
-              <div class="inline-flex p-0.5 rounded-lg bg-carbon border hairline-dark text-[9.5px]">
-                <button type="button" data-deck-fr-view="ui" class="px-2.5 py-1 rounded bg-[#F59E0B] text-inkDark font-semibold transition-colors cursor-pointer">Painel BI</button>
-                <button type="button" data-deck-fr-view="arch" class="px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer">Arquitetura (04)</button>
-              </div>
+              <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>ARQUITETURA ETL · FRETEFY</span>
+              <span data-deck-fr-step class="px-2.5 py-1 rounded-lg bg-carbon border border-[#F59E0B]/30 text-[#F59E0B] text-[9.5px] font-semibold">ETAPA 01 / 04</span>
             </div>
 
-            <div data-deck-fr-panel="ui" class="flex-1 flex flex-col justify-between gap-3">
-              <div class="relative rounded-xl overflow-hidden border border-[#F59E0B]/30 bg-[#090806] flex-1 min-h-[285px] flex items-center justify-center p-1.5 group/fr">
-                <img src="assets/fretefy-panel.png?v=20261128a" alt="Painel operacional de carregamento gerado pelo pipeline ETL em Power Query" loading="lazy" decoding="async" draggable="false" class="w-full h-full max-h-[335px] object-contain rounded-lg group-hover/fr:scale-[1.015] transition-transform duration-500 select-none" />
-              </div>
-              <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-                <span>Painel de carregamento · 8 KPIs por dia, turno, doca e frota</span>
-                <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
-              </div>
+            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
             </div>
 
-            <div data-deck-fr-panel="arch" class="hidden flex-1 flex-col justify-between gap-3">
-              <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-                <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
+            <div class="relative flex-1 rounded-xl border border-white/[0.06] bg-[#100D09]/80 p-3 lg:p-3.5 flex flex-col justify-center gap-2.5">
+              <div class="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80 px-0.5">
+                <span>PIPELINE ETL · 01 → 04</span>
+                <span class="text-[#F59E0B]/85">BASE BRUTA → BI LOGÍSTICO</span>
               </div>
-              <div class="grid grid-cols-2 gap-2.5">
+              <div class="grid grid-cols-2 gap-3">
                 ${FRETEFY_NODES.map((n, i) => `
-                  <button type="button" data-deck-fr="${i}" data-active="${i === 0}" style="--node-accent:#F59E0B;" class="stage-node-btn text-left p-3.5 rounded-xl bg-[#120F0A] border border-white/10 space-y-1.5 cursor-pointer">
-                    <div class="flex items-center justify-between font-mono text-[9.5px]">
+                  <button type="button" data-deck-fr="${i}" data-active="${i === 0}" aria-pressed="${i === 0}" style="--node-accent:#F59E0B;" class="stage-node-btn text-left p-4 rounded-xl bg-[#15110B] border border-white/10 space-y-2 cursor-pointer">
+                    <div class="flex items-center justify-between gap-1.5 font-mono text-[9.5px]">
                       <span class="text-[#F59E0B] font-semibold">${n.code}</span>
                       <span class="text-muted truncate">${n.tag}</span>
                     </div>
-                    <div class="font-display text-xs sm:text-[13px] font-bold text-ink leading-tight">${n.name}</div>
+                    <div class="font-display text-xs sm:text-[13.5px] font-bold text-ink leading-tight">${n.name}</div>
+                    <div class="font-mono text-[9.5px] text-muted/85 truncate">${n.io}</div>
                   </button>`).join('')}
               </div>
-              <div data-deck-fr-readout class="p-3.5 rounded-xl bg-carbon border border-[#F59E0B]/30 space-y-1.5">
-                <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                  <span class="text-[#F59E0B] font-semibold">ETAPA ${firstFr.code} // ${firstFr.name.toUpperCase()}</span>
-                  <span class="text-muted truncate">${firstFr.io}</span>
-                </div>
-                <p class="text-xs text-ink/85 leading-relaxed">${firstFr.detail}</p>
+            </div>
+
+            <div data-deck-fr-readout class="p-4 rounded-xl bg-carbon border border-[#F59E0B]/35 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                <span class="text-[#F59E0B] font-semibold">ETAPA ${firstFr.code} // ${firstFr.name.toUpperCase()}</span>
+                <span class="text-muted truncate">${firstFr.io}</span>
               </div>
+              <p class="text-[12.5px] text-ink/85 leading-relaxed">${firstFr.detail}</p>
+            </div>
+
+            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
+              <span class="truncate">Clique nos estágios do pipeline · 8 KPIs operacionais</span>
+              <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
             </div>
           </div>`;
       }
@@ -1708,75 +1735,47 @@
           });
         });
       } else if (p.id === 'bigbag') {
-        const viewBtns = slideEl.querySelectorAll('[data-deck-bb-view]');
-        const uiPanel = slideEl.querySelector('[data-deck-bb-panel="ui"]');
-        const archPanel = slideEl.querySelector('[data-deck-bb-panel="arch"]');
-        viewBtns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-deck-bb-view');
-            if (uiPanel) uiPanel.classList.toggle('hidden', v !== 'ui');
-            if (archPanel) {
-              archPanel.classList.toggle('hidden', v !== 'arch');
-              archPanel.classList.toggle('flex', v === 'arch');
-            }
-            viewBtns.forEach((b) => {
-              const on = b === btn;
-              b.className = on
-                ? 'px-2.5 py-1 rounded bg-[#38BDF8] text-[#050606] font-semibold transition-colors cursor-pointer'
-                : 'px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer';
-            });
-          });
-        });
-
         const btns = slideEl.querySelectorAll('[data-deck-bb]');
         const readout = slideEl.querySelector('[data-deck-bb-readout]');
+        const stepBadge = slideEl.querySelector('[data-deck-bb-step]');
         btns.forEach((btn) => {
           btn.addEventListener('click', () => {
             const node = BIGBAG_NODES[Number(btn.getAttribute('data-deck-bb'))];
             if (!node || !readout) return;
-            btns.forEach((b) => b.setAttribute('data-active', String(b === btn)));
+            btns.forEach((b) => {
+              const on = b === btn;
+              b.setAttribute('data-active', String(on));
+              b.setAttribute('aria-pressed', String(on));
+            });
+            if (stepBadge) stepBadge.textContent = `CAMADA ${node.code} / 06`;
             readout.innerHTML = `
-              <div class="flex items-center justify-between font-mono text-[10px]">
+              <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
                 <span class="text-[#38BDF8] font-semibold">CAMADA ${node.code} // ${node.name.toUpperCase()}</span>
-                <span class="text-muted">${node.io}</span>
+                <span class="text-muted truncate">${node.io}</span>
               </div>
-              <p class="text-xs text-ink/85 leading-relaxed">${node.detail}</p>`;
+              <p class="text-[12.5px] text-ink/85 leading-relaxed">${node.detail}</p>`;
           });
         });
       } else if (p.id === 'fretefy') {
-        const viewBtns = slideEl.querySelectorAll('[data-deck-fr-view]');
-        const uiPanel = slideEl.querySelector('[data-deck-fr-panel="ui"]');
-        const archPanel = slideEl.querySelector('[data-deck-fr-panel="arch"]');
-        viewBtns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-deck-fr-view');
-            if (uiPanel) uiPanel.classList.toggle('hidden', v !== 'ui');
-            if (archPanel) {
-              archPanel.classList.toggle('hidden', v !== 'arch');
-              archPanel.classList.toggle('flex', v === 'arch');
-            }
-            viewBtns.forEach((b) => {
-              const on = b === btn;
-              b.className = on
-                ? 'px-2.5 py-1 rounded bg-[#F59E0B] text-inkDark font-semibold transition-colors cursor-pointer'
-                : 'px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer';
-            });
-          });
-        });
-
         const btns = slideEl.querySelectorAll('[data-deck-fr]');
         const readout = slideEl.querySelector('[data-deck-fr-readout]');
+        const stepBadge = slideEl.querySelector('[data-deck-fr-step]');
         btns.forEach((btn) => {
           btn.addEventListener('click', () => {
             const node = FRETEFY_NODES[Number(btn.getAttribute('data-deck-fr'))];
             if (!node || !readout) return;
-            btns.forEach((b) => b.setAttribute('data-active', String(b === btn)));
+            btns.forEach((b) => {
+              const on = b === btn;
+              b.setAttribute('data-active', String(on));
+              b.setAttribute('aria-pressed', String(on));
+            });
+            if (stepBadge) stepBadge.textContent = `ETAPA ${node.code} / 04`;
             readout.innerHTML = `
               <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
                 <span class="text-[#F59E0B] font-semibold">ETAPA ${node.code} // ${node.name.toUpperCase()}</span>
                 <span class="text-muted truncate">${node.io}</span>
               </div>
-              <p class="text-xs text-ink/85 leading-relaxed">${node.detail}</p>`;
+              <p class="text-[12.5px] text-ink/85 leading-relaxed">${node.detail}</p>`;
           });
         });
       } else if (p.id === 'agrobit') {
@@ -2363,7 +2362,7 @@
             title: 'Automação Fretefy',
             sub: 'Power Query · TPV < 5 min · 8 KPIs',
             accent: '#F59E0B',
-            img: 'assets/fretefy-panel.png?v=20261128a'
+            icon: 'etl'
           },
           {
             id: 'bigbag',
@@ -2371,7 +2370,7 @@
             title: 'Triagem de Big Bags',
             sub: 'Web · Firebase · R2 · Gemini API',
             accent: '#38BDF8',
-            img: 'assets/bigbag-app.png?v=20261128a'
+            icon: 'layers'
           }
         ],
         accent: '#38BDF8',
@@ -2475,8 +2474,17 @@
                   data-actech-open-case="${pr.id}"
                   class="group text-left p-2.5 rounded-xl bg-graphite border border-white/15 hover:border-white/35 flex items-center gap-3 transition-all cursor-pointer"
                 >
-                  <div class="w-14 h-11 rounded-lg overflow-hidden border border-white/10 bg-[#070A0D] shrink-0">
-                    <img src="${pr.img}" alt="Prévia ${pr.title}" loading="lazy" decoding="async" class="w-full h-full object-cover object-left-top group-hover:scale-105 transition-transform duration-500" />
+                  <div class="w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105" style="background:${pr.accent}14; border-color:${pr.accent}45; color:${pr.accent};">
+                    ${pr.icon === 'etl'
+                      ? `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h5v5H4V6zm11 0h5v5h-5V6zM9.5 15h5v5h-5v-5z" />
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M9 8.5h6M12 8.5V15" />
+                        </svg>`
+                      : `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4L3.5 8.5 12 13l8.5-4.5L12 4z" />
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 12.5L12 17l8.5-4.5" />
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 16.5L12 21l8.5-4.5" />
+                        </svg>`}
                   </div>
                   <div class="min-w-0 flex-1 space-y-0.5">
                     <div class="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider">
@@ -3608,21 +3616,9 @@
     ], 'MÓDULO');
   }
 
-  // BIG BAG TRIAGEM (INTERFACE + CAMADAS 3D)
+  // BIG BAG TRIAGEM (ARQUITETURA 3D EM CAMADAS)
   function buildBigBagInteractiveHTML(project) {
-    return `
-      <div class="space-y-5">
-        <div class="rounded-2xl bg-graphite border border-[#38BDF8]/30 p-4 sm:p-5 space-y-3">
-          <div class="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-widest">
-            <span class="text-[#38BDF8]">INTERFACE DA APLICAÇÃO // VISÃO EXECUTIVA</span>
-            <span class="text-muted">WEB · FIREBASE · R2 · IA</span>
-          </div>
-          <div class="rounded-xl overflow-hidden border border-white/10 bg-[#070A0D]">
-            <img src="assets/bigbag-app.png?v=20261128a" alt="Tela Visão Executiva do sistema web de Triagem de Big Bags" loading="lazy" decoding="async" class="w-full h-auto block" />
-          </div>
-        </div>
-        ${buildIsometricWidgetHTML('bigbag', 'ECOSSISTEMA DIGITAL · 06 CAMADAS', 'Operação → Nuvem → IA → Distribuição semanal', project)}
-      </div>`;
+    return buildIsometricWidgetHTML('bigbag', 'ECOSSISTEMA DIGITAL · 06 CAMADAS', 'Operação → Nuvem → IA → Distribuição semanal', project);
   }
 
   function bindBigBagInteractive() {
@@ -3636,19 +3632,10 @@
     ], 'CAMADA');
   }
 
-  // FRETEFY (PAINEL + 3D ETL FLOW + 8 KPIS)
+  // FRETEFY (3D ETL FLOW + 8 KPIS)
   function buildFretefyInteractiveHTML(project) {
     return `
       <div class="space-y-5">
-        <div class="rounded-2xl bg-graphite border border-[#F59E0B]/30 p-4 sm:p-5 space-y-3">
-          <div class="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-widest">
-            <span class="text-[#F59E0B]">PAINEL OPERACIONAL // CARREGAMENTO &amp; TPV</span>
-            <span class="text-muted">EXCEL · POWER QUERY · 8 KPIS</span>
-          </div>
-          <div class="rounded-xl overflow-hidden border border-white/10 bg-[#090806]">
-            <img src="assets/fretefy-panel.png?v=20261128a" alt="Painel de operações de carregamento automatizado em Excel e Power Query" loading="lazy" decoding="async" class="w-full h-auto block" />
-          </div>
-        </div>
         ${buildIsometricWidgetHTML('fretefy-etl', 'FRETEFY ETL · 04 ESTÁGIOS 3D', 'Pipeline Power Query → TPV & 8 KPIs', project)}
 
         <div class="rounded-2xl bg-graphite border border-[#F59E0B]/35 p-5 sm:p-6">
