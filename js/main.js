@@ -289,33 +289,33 @@
       roleShort: 'Ideação em equipe · Front-end & Arquitetura',
       resultLabel: 'CONCEITO & PROTÓTIPO 48H //',
       repoUrl: 'https://github.com/batmit/Nasa-Space-Apps',
-      before: 'Pequenos e médios produtores enfrentam fontes geográficas, climáticas e agronômicas dispersas e difíceis de cruzar na prática.',
-      after: 'Arquitetura e protótipo conceitual desenhados em 48h unindo front-end web (HTML/CSS/JS), back-end Python/FastAPI (equipe) e as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
+      before: 'Pequenos e médios produtores enfrentam fontes geográficas, climáticas e agronômicas dispersas — e muitas vezes não possuem dados precisos do próprio solo.',
+      after: 'Plataforma web centralizada somada ao conceito de um protótipo de coleta de dados do solo — fornecendo medições mais precisas caso o produtor não conheça sua terra, integradas às APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
       metric: null,
       cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop — ideação e protótipo conceitual AgTech.',
-      cardResult: 'Plataforma web centralizada onde o produtor informa dados do solo, cultura desejada, objetivos e restrições para receber recomendações personalizadas (manejo, rotação e consórcio de culturas), um índice estimado de sucesso e o histórico regional de chuvas, secas, temperatura e radiação solar.',
+      cardResult: 'Plataforma web centralizada onde o produtor informa dados do solo (ou conta com o conceito de protótipo de coleta local para leituras mais precisas), cultura desejada, objetivos e restrições — recebendo recomendações personalizadas de manejo, rotação e consórcio de culturas, índice estimado de sucesso e histórico regional de chuvas, secas, temperatura e radiação solar.',
       highlights: [
         { k: 'APIS UTILIZADAS', v: 'Gemini · Embrapa · NASA POWER · OSM' },
-        { k: 'FRONT-END', v: 'HTML · CSS · JavaScript' },
+        { k: 'FRONT-END & SOLO', v: 'HTML · CSS · JS · Protótipo Solo' },
         { k: 'BACK-END (EQUIPE)', v: 'Python · FastAPI' }
       ],
       name: 'AGROBIT · NASA Space Apps',
       shortTag: 'Hackathon · 48h',
       category: 'Maratona Global / Ideação / Arquitetura & APIs',
-      summary: 'Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA” — ideação e protótipo conceitual cruzando dados oficiais da Embrapa, séries climáticas da NASA e parâmetros do solo informados pelo produtor.',
-      problem: 'No desafio do hackathon, partimos da dificuldade de pequenos produtores em cruzar dados geográficos, meteorológicos e agronômicos dispersos em plataformas diferentes.',
-      built: 'Durante as 48 horas com a equipe Bitmindop, atuei na concepção da ideia, no desenho da arquitetura e no front-end em HTML, CSS e JavaScript, enquanto outros integrantes do grupo desenvolveram o back-end em Python com FastAPI conectando as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
-      role: 'Ideação colaborativa, arquitetura de integração das APIs, apoio ao front-end (HTML/CSS/JS) e pitch — com back-end em Python + FastAPI desenvolvido por outros membros da equipe.',
-      stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Git & GitHub', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
+      summary: 'Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA” — ideação e protótipo conceitual cruzando dados oficiais da Embrapa, séries climáticas da NASA e parâmetros do solo (informados pelo usuário ou coletados via conceito de protótipo em campo).',
+      problem: 'No desafio do hackathon, partimos da dificuldade de pequenos produtores em cruzar dados geográficos, climáticos e agronômicos dispersos — agravada quando o produtor não conhece com precisão os parâmetros do próprio solo.',
+      built: 'Durante as 48 horas com a equipe Bitmindop, atuei na concepção da plataforma web centralizada, no conceito do protótipo de coleta de dados do solo e no front-end em HTML, CSS e JavaScript, enquanto outros integrantes desenvolveram o back-end em Python com FastAPI conectando as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
+      role: 'Ideação da plataforma centralizada, concepção do protótipo de coleta de dados do solo, apoio ao front-end (HTML/CSS/JS) e pitch — com back-end em Python + FastAPI desenvolvido por outros membros da equipe.',
+      stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Git & GitHub', 'Conceito IoT (Solo)', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
       deliverables: [
-        'Concepção, arquitetura técnica e pitch da proposta AGROBIT em 48 horas (equipe Bitmindop)',
-        'Front-end em HTML, CSS e JavaScript conectado ao back-end em Python + FastAPI (equipe)',
-        'Uso das APIs OpenStreetMap, NASA POWER, Embrapa e Gemini API no fluxo da solução',
+        'Concepção da plataforma web centralizada e pitch da proposta AGROBIT em 48h (equipe Bitmindop)',
+        'Conceito de protótipo de coleta direta de dados do solo para maior precisão quando o produtor não possui análise prévia',
+        'Front-end em HTML, CSS e JavaScript integrado ao back-end em Python + FastAPI (equipe) e às APIs OpenStreetMap, NASA POWER, Embrapa e Gemini',
         'Código da maratona publicado em repositório aberto no GitHub'
       ],
       learnings: [
-        'Em maratonas de 48 horas, clareza de problema e viabilidade da arquitetura pesam mais do que tentar abraçar escopo inviável.',
-        'Dividir responsabilidades entre front-end, back-end (Python/FastAPI) e integração de APIs sob prazo curto acelera decisões técnicas e defesa de pitch.'
+        'Combinar dados de satélite (NASA) com a proposta de coleta local do solo torna as recomendações muito mais aderentes à realidade de quem não tem laudo técnico.',
+        'Dividir responsabilidades entre front-end, back-end (Python/FastAPI), conceito de hardware e integração de APIs sob prazo de 48h acelera decisões técnicas e defesa de pitch.'
       ]
     }
   };
@@ -3573,7 +3573,7 @@
 
   // AGROBIT (ARQUITETURA TÉCNICA 3D · HACKATHON 48H + FOTO DA EQUIPE NO RODAPÉ)
   function buildAgrobitInteractiveHTML(project) {
-    return buildIsometricWidgetHTML('agrobit', 'ARQUITETURA DO PROJETO · HACKATHON 48H', 'HTML/CSS/JS + Python/FastAPI (equipe) + 4 APIs', project);
+    return buildIsometricWidgetHTML('agrobit', 'ARQUITETURA DO PROJETO · HACKATHON 48H', 'Plataforma Web + Protótipo de Solo + FastAPI (equipe) + 4 APIs', project);
   }
 
   function buildAgrobitTeamPhotoHTML() {
@@ -3589,7 +3589,7 @@
           </div>
           <div class="px-4 py-2.5 bg-carbon border-t hairline-dark font-mono text-[10px] text-muted flex justify-between">
             <span class="text-ink">EQUIPE BITMINDOP · AGROBIT</span>
-            <span class="text-limeTech">OSM · NASA POWER · EMBRAPA · GEMINI</span>
+            <span class="text-limeTech">WEB · PROTÓTIPO SOLO · 4 APIS</span>
           </div>
         </div>
       </div>
@@ -3598,12 +3598,12 @@
 
   function bindAgrobitInteractive() {
     bindIsometricWidget('agrobit', [
-      { code: '01', name: 'Front-End Web', tech: 'HTML · CSS · JS', desc: 'Interface web construída em HTML, CSS e JavaScript para seleção da área e leitura da síntese.', io: 'Usuário → Mapa & consulta' },
-      { code: '02', name: 'API OpenStreetMap', tech: 'Geoespacial', desc: 'Marcação da área no mapa com extração automática de latitude e longitude do terreno.', io: 'Seleção no mapa → Lat / Lon' },
-      { code: '03', name: 'API NASA POWER', tech: 'Clima & Radiação', desc: 'Consulta a séries meteorológicas históricas e radiação solar a partir das coordenadas.', io: 'Lat/Lon → Dados climáticos' },
-      { code: '04', name: 'API da Embrapa', tech: 'Base Agronômica', desc: 'Cruzamento com referências agrícolas regionais para contextualizar o cenário produtivo.', io: 'Região → Parâmetros técnicos' },
-      { code: '05', name: 'Python & FastAPI', tech: 'Back-End · Equipe', desc: 'Camada de back-end em Python com FastAPI desenvolvida por outros membros do grupo para orquestrar as chamadas.', io: 'Requisições → APIs integradas' },
-      { code: '06', name: 'Gemini API', tech: 'Síntese IA', desc: 'Consolidação dos dados das APIs em texto técnico acessível para apoio à decisão.', io: 'Multi-fontes → Síntese clara' }
+      { code: '01', name: 'Plataforma Web', tech: 'HTML · CSS · JS', desc: 'Interface centralizada para informar cultura, objetivos, restrições e visualizar recomendações e histórico climático.', io: 'Produtor → Parâmetros & mapa' },
+      { code: '02', name: 'Protótipo de Solo', tech: 'Conceito IoT', desc: 'Conceito de dispositivo de coleta direta de dados do solo em campo para garantir precisão caso o produtor não conheça sua terra.', io: 'Solo local → Leitura precisa' },
+      { code: '03', name: 'OSM & NASA POWER', tech: 'Geo & Clima', desc: 'Delimitação da área no OpenStreetMap e histórico regional de chuvas, secas, temperatura e radiação solar pela NASA POWER.', io: 'Lat/Lon → Histórico climático' },
+      { code: '04', name: 'API da Embrapa', tech: 'Base Agronômica', desc: 'Referências oficiais de solo e práticas agrícolas para embasar manejo, rotação e consórcio de culturas.', io: 'Região → Referência técnica' },
+      { code: '05', name: 'Python & FastAPI', tech: 'Back-End · Equipe', desc: 'Camada de back-end em Python com FastAPI desenvolvida por outros membros do grupo para orquestrar as chamadas às APIs.', io: 'Requisições → APIs integradas' },
+      { code: '06', name: 'Gemini API', tech: 'Síntese & Índice', desc: 'Consolidação dos dados para gerar recomendações personalizadas de manejo e o índice estimado de sucesso.', io: 'Multi-fontes → Plano & índice' }
     ], 'CAMADA');
   }
 
