@@ -4429,7 +4429,7 @@
   renderMobileToolbox();
 
   /* ==========================================================================
-     17b. MATRIZ ACADÊMICA INTERATIVA (SEM BARRAS DE PROFICIÊNCIA)
+     17b. MATRIZ COMPLEMENTAR — CURSOS, CERTIFICAÇÕES & ATIVIDADES
      ========================================================================== */
   (function initDifferentialsMatrix() {
     const shell = document.getElementById('diff-matrix-shell');
@@ -4440,38 +4440,48 @@
     if (!shell || !grid) return;
 
     const modeBtns = Array.from(shell.querySelectorAll('[data-diff-mode]'));
-    const MODE_ORDER = ['base', 'hard', 'soft'];
+    const MODE_ORDER = ['cursos', 'certs', 'atividades'];
     const CYCLE_MS = 5500;
 
     const MODES = {
-      base: {
-        eyebrow: 'BASE // FORMAÇÃO & PRÁTICA',
-        tag: 'TEORIA → PRÁTICA',
+      cursos: {
+        eyebrow: 'FORMAÇÃO // CURSOS',
+        tag: 'CONCLUÍDOS',
         items: [
-          { cat: 'ENGENHARIA', title: 'Controle & Automação', sub: 'UFOP · Escola de Minas', color: '#C6F135' },
-          { cat: 'TÉCNICO', title: 'Automação Industrial', sub: 'IFMG · CLP & Bancada', color: '#F59E0B' },
-          { cat: 'INOVAÇÃO', title: 'Hardware, Web & IA', sub: 'Bitmind · RIW · AgTech', color: '#38BDF8' },
-          { cat: 'OPERACIONAL', title: 'Indústria & Dados', sub: 'Actech · Expedição', color: '#A78BFA' }
+          {
+            cat: 'GOOGLE · 2026',
+            title: 'Google AI Professional',
+            desc: 'Formação em 8 módulos pela Coursera focada em fundamentos, produtividade e aplicação prática de inteligência artificial.',
+            sub: 'Coursera · 8 módulos',
+            status: 'Concluído',
+            color: '#C6F135',
+            pulse: false
+          }
         ]
       },
-      hard: {
-        eyebrow: 'COMPETÊNCIAS // TÉCNICAS',
-        tag: 'FERRAMENTAS APLICADAS',
+      certs: {
+        eyebrow: 'TRILHA // CERTIFICAÇÕES',
+        tag: 'EM PREPARO',
         items: [
-          { cat: 'DADOS & ETL', title: 'Power Query & Excel', sub: 'TPV · 8 KPIs · Dashboards', color: '#F59E0B' },
-          { cat: 'WEB & NUVEM', title: 'Web, Firebase & R2', sub: 'HTML · CSS · JS · APIs', color: '#38BDF8' },
-          { cat: 'AUTOMAÇÃO & IA', title: 'Gemini & Automate', sub: 'Apps Script · Fluxos', color: '#C6F135' },
-          { cat: 'HARDWARE', title: 'Arduino, ESP32 & CLP', sub: 'Sensores · Bancada', color: '#34D399' }
+          {
+            cat: 'GITHUB · PROVA OFICIAL',
+            title: 'GitHub Foundations',
+            desc: 'Preparação para a certificação oficial de Git, versionamento, fluxos colaborativos e boas práticas no GitHub.',
+            sub: 'Git · Fluxo · Colaboração',
+            status: 'Em preparo',
+            color: '#38BDF8',
+            pulse: true
+          }
         ]
       },
-      soft: {
-        eyebrow: 'COMPETÊNCIAS // ATUAÇÃO',
-        tag: 'ROTINA & EQUIPE',
+      atividades: {
+        eyebrow: 'COMPLEMENTARES // ATIVIDADES',
+        tag: 'EXTENSÃO & EVENTOS',
         items: [
-          { cat: 'EQUIPE', title: 'Trabalho em Equipe', sub: 'Bitmind · Bitmindop', color: '#C6F135' },
-          { cat: 'COMUNICAÇÃO', title: 'Pitch & Procedimentos', sub: 'RIW · Treinamentos', color: '#38BDF8' },
-          { cat: 'VISÃO DE PROCESSO', title: 'Ponta a Ponta', sub: 'Chão de fábrica → nuvem', color: '#F59E0B' },
-          { cat: 'ORGANIZAÇÃO', title: 'Rotina & Padrão', sub: 'Qualyteam · Actech', color: '#A78BFA' }
+          { cat: '2023 · 2024', title: 'Palestras & Oficinas', sub: 'IFMG Itabirito · Oficina OP', color: '#C6F135', pulse: false },
+          { cat: 'EXPOSIÇÃO · 2023', title: 'Rio Innovation Week', sub: 'Equipe Bitmind · Píer Mauá', color: '#38BDF8', pulse: false },
+          { cat: 'FINALISTA · 2023', title: 'V Olimpíada Inovação', sub: 'IFMG · Projeto Íris · 240h', color: '#F59E0B', pulse: false },
+          { cat: 'HACKATHON · 2026', title: 'NASA Space Apps', sub: 'Maratona Global · Bitmindop', color: '#A78BFA', pulse: false }
         ]
       }
     };
@@ -4506,23 +4516,48 @@
         btn.setAttribute('aria-selected', String(active));
       });
 
+      const isSingle = data.items.length === 1;
       grid.innerHTML = data.items
-        .map(
-          (item, idx) => `
-          <div
-            class="diff-tile ${animate && !prefersReducedMotion ? 'is-entering ' : ''}h-full min-h-[96px] flex flex-col justify-between gap-2 p-3 rounded-lg bg-carbon border hairline-dark"
-            style="border-top:2px solid ${item.color}; --diff-delay:${idx * 55}ms;"
-          >
-            <div class="space-y-1">
-              <div class="flex items-center justify-between gap-1 font-mono text-[9px] uppercase tracking-wider" style="color:${item.color};">
-                <span class="truncate font-semibold">${item.cat}</span>
-                <span class="w-1.5 h-1.5 rounded-full shrink-0 ${item.pulse ? 'acad-node-pulse' : ''}" style="background:${item.color};"></span>
+        .map((item, idx) => {
+          if (isSingle) {
+            return `
+              <div
+                class="diff-tile ${animate && !prefersReducedMotion ? 'is-entering ' : ''}col-span-2 h-full min-h-[202px] flex flex-col justify-between gap-3 p-4 rounded-xl bg-carbon border hairline-dark"
+                style="border-top:2px solid ${item.color}; --diff-delay:0ms;"
+              >
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-wider" style="color:${item.color};">
+                    <span class="font-semibold">${item.cat}</span>
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-semibold text-[8.5px]" style="border-color:${item.color}55; background:${item.color}14;">
+                      <span class="w-1.5 h-1.5 rounded-full ${item.pulse ? 'acad-node-pulse' : ''}" style="background:${item.color};"></span>
+                      <span>${item.status || item.cat}</span>
+                    </span>
+                  </div>
+                  <div class="font-display text-base sm:text-[17px] font-extrabold text-ink leading-snug">${item.title}</div>
+                  ${item.desc ? `<p class="text-xs text-ink/75 leading-relaxed">${item.desc}</p>` : ''}
+                </div>
+                <div class="pt-2.5 border-t hairline-dark flex items-center justify-between gap-2 font-mono text-[9.5px] text-muted">
+                  <span class="truncate">${item.sub}</span>
+                  <span class="shrink-0 uppercase tracking-wider" style="color:${item.color};">${item.pulse ? 'EM ANDAMENTO' : 'NO ACERVO'}</span>
+                </div>
+              </div>`;
+          }
+
+          return `
+            <div
+              class="diff-tile ${animate && !prefersReducedMotion ? 'is-entering ' : ''}h-full min-h-[96px] flex flex-col justify-between gap-2 p-3 rounded-lg bg-carbon border hairline-dark"
+              style="border-top:2px solid ${item.color}; --diff-delay:${idx * 55}ms;"
+            >
+              <div class="space-y-1">
+                <div class="flex items-center justify-between gap-1 font-mono text-[9px] uppercase tracking-wider" style="color:${item.color};">
+                  <span class="truncate font-semibold">${item.cat}</span>
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0 ${item.pulse ? 'acad-node-pulse' : ''}" style="background:${item.color};"></span>
+                </div>
+                <div class="font-display text-[12.5px] font-bold text-ink leading-snug">${item.title}</div>
               </div>
-              <div class="font-display text-[12.5px] font-bold text-ink leading-snug">${item.title}</div>
-            </div>
-            <div class="font-mono text-[9.5px] text-muted truncate">${item.sub}</div>
-          </div>`
-        )
+              <div class="font-mono text-[9.5px] text-muted truncate">${item.sub}</div>
+            </div>`;
+        })
         .join('');
 
       syncProgressBar();
@@ -4574,7 +4609,7 @@
       }
     }, '0px');
 
-    renderMode('certs', false);
+    renderMode(MODE_ORDER[0], false);
   })();
 
   /* ==========================================================================
