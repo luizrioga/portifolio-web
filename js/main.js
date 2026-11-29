@@ -1504,23 +1504,20 @@
           </div>`;
       } else if (p.id === 'fretefy') {
         mediaInner = `
-          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#F59E0B]/35 bg-[#0B0907] p-2.5 flex flex-col justify-between">
-            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
-            </div>
-            <div class="grid grid-cols-2 gap-1.5">
-              ${FRETEFY_NODES.map((n, i) => `
-                <div class="px-2.5 py-1.5 rounded-lg border ${i === 0 ? 'bg-[#F59E0B]/12 border-[#F59E0B]/45' : 'bg-[#120F0A] border-white/10'}">
-                  <div class="flex items-center justify-between gap-1 font-mono text-[8px] leading-none">
-                    <span class="font-semibold text-[#F59E0B]">${n.code}</span>
-                    <span class="text-muted truncate">${n.tag}</span>
-                  </div>
-                  <div class="font-display text-[10.5px] font-bold text-ink truncate leading-tight mt-0.5">${n.name}</div>
-                </div>`).join('')}
-            </div>
-            <div class="flex items-center justify-between gap-2 font-mono text-[8.5px] uppercase tracking-wider text-muted pt-0.5">
-              <span class="truncate">PIPELINE ETL · 04 ESTÁGIOS</span>
-              <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
+          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#F59E0B]/35 bg-[#100D08] p-1.5 flex flex-col">
+            <div class="w-full h-full rounded-[9px] overflow-hidden border border-white/15 bg-[#131C24] flex flex-col shadow-lg">
+              <div class="h-4 px-2 bg-[#131C24] border-b border-white/10 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-1" aria-hidden="true">
+                  <span class="w-1.5 h-1.5 rounded-full bg-white/25"></span>
+                  <span class="w-1.5 h-1.5 rounded-full bg-white/25"></span>
+                  <span class="w-1.5 h-1.5 rounded-full bg-white/25"></span>
+                </div>
+                <span class="font-mono text-[7.5px] text-white/55 tracking-wider">painel-carregamento</span>
+                <span class="font-mono text-[7px] text-[#F59E0B]">● REAL</span>
+              </div>
+              <div class="flex-1 overflow-hidden bg-white">
+                <img src="assets/fretefy-real.jpg?v=20261129b" alt="Print real do painel operacional de carregamento Fretefy com dados confidenciais anonimizados" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-top select-none" />
+              </div>
             </div>
           </div>`;
       } else {
@@ -1650,43 +1647,71 @@
         return `
           <div class="h-full flex flex-col justify-between gap-3.5 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-4 lg:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-              <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>ARQUITETURA ETL · FRETEFY</span>
-              <span data-deck-fr-step class="px-2.5 py-1 rounded-lg bg-carbon border border-[#F59E0B]/30 text-[#F59E0B] text-[9.5px] font-semibold">ETAPA 01 / 04</span>
-            </div>
-
-            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
-            </div>
-
-            <div class="relative flex-1 rounded-xl border border-white/[0.06] bg-[#100D09]/80 p-3 lg:p-3.5 flex flex-col justify-center gap-2.5">
-              <div class="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80 px-0.5">
-                <span>PIPELINE ETL · 01 → 04</span>
-                <span class="text-[#F59E0B]/85">BASE BRUTA → BI LOGÍSTICO</span>
+              <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>PAINEL REAL · FRETEFY</span>
+              <div class="inline-flex p-0.5 rounded-lg bg-carbon border hairline-dark text-[9.5px]">
+                <button type="button" data-deck-fr-view="ui" class="px-2.5 py-1 rounded bg-[#F59E0B] text-inkDark font-semibold transition-colors cursor-pointer">Painel BI</button>
+                <button type="button" data-deck-fr-view="arch" class="px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer">Arquitetura (04)</button>
               </div>
-              <div class="grid grid-cols-2 gap-3">
-                ${FRETEFY_NODES.map((n, i) => `
-                  <button type="button" data-deck-fr="${i}" data-active="${i === 0}" aria-pressed="${i === 0}" style="--node-accent:#F59E0B;" class="stage-node-btn text-left p-4 rounded-xl bg-[#15110B] border border-white/10 space-y-2 cursor-pointer">
-                    <div class="flex items-center justify-between gap-1.5 font-mono text-[9.5px]">
-                      <span class="text-[#F59E0B] font-semibold">${n.code}</span>
-                      <span class="text-muted truncate">${n.tag}</span>
+            </div>
+
+            <div data-deck-fr-panel="ui" class="flex-1 flex flex-col justify-between gap-3">
+              <div class="relative flex-1 min-h-[295px] rounded-xl border border-white/[0.08] bg-[radial-gradient(circle_at_50%_0%,rgba(245,158,11,0.12),rgba(11,9,7,0.95)_72%)] p-3 lg:p-3.5 flex items-center justify-center overflow-hidden group/fr">
+                <div class="w-full max-w-[478px] mx-auto rounded-xl overflow-hidden border border-white/15 bg-[#131C24] shadow-[0_22px_48px_-14px_rgba(0,0,0,0.88)] transition-transform duration-500 group-hover/fr:scale-[1.012]">
+                  <div class="h-6 px-3 bg-[#131C24] border-b border-white/10 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5" aria-hidden="true">
+                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
                     </div>
-                    <div class="font-display text-xs sm:text-[13.5px] font-bold text-ink leading-tight">${n.name}</div>
-                    <div class="font-mono text-[9.5px] text-muted/85 truncate">${n.io}</div>
-                  </button>`).join('')}
+                    <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
+                    <span class="font-mono text-[8px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
+                  </div>
+                  <img
+                    src="assets/fretefy-real.jpg?v=20261129b"
+                    alt="Print real do painel operacional de carregamento Fretefy gerado em Power Query com dados confidenciais anonimizados"
+                    loading="lazy"
+                    decoding="async"
+                    draggable="false"
+                    class="w-full h-auto block select-none"
+                  />
+                </div>
+              </div>
+              <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
+                <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
+                <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
               </div>
             </div>
 
-            <div data-deck-fr-readout class="p-4 rounded-xl bg-carbon border border-[#F59E0B]/35 space-y-1.5">
-              <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                <span class="text-[#F59E0B] font-semibold">ETAPA ${firstFr.code} // ${firstFr.name.toUpperCase()}</span>
-                <span class="text-muted truncate">${firstFr.io}</span>
+            <div data-deck-fr-panel="arch" class="hidden flex-1 flex-col justify-between gap-3">
+              <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+                <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
               </div>
-              <p class="text-[12.5px] text-ink/85 leading-relaxed">${firstFr.detail}</p>
-            </div>
 
-            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-              <span class="truncate">Clique nos estágios do pipeline · 8 KPIs operacionais</span>
-              <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
+              <div class="relative flex-1 rounded-xl border border-white/[0.06] bg-[#100D09]/80 p-3 lg:p-3.5 flex flex-col justify-center gap-2.5">
+                <div class="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80 px-0.5">
+                  <span>PIPELINE ETL · 01 → 04</span>
+                  <span data-deck-fr-step class="text-[#F59E0B] font-semibold">ETAPA 01 / 04</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  ${FRETEFY_NODES.map((n, i) => `
+                    <button type="button" data-deck-fr="${i}" data-active="${i === 0}" aria-pressed="${i === 0}" style="--node-accent:#F59E0B;" class="stage-node-btn text-left p-4 rounded-xl bg-[#15110B] border border-white/10 space-y-2 cursor-pointer">
+                      <div class="flex items-center justify-between gap-1.5 font-mono text-[9.5px]">
+                        <span class="text-[#F59E0B] font-semibold">${n.code}</span>
+                        <span class="text-muted truncate">${n.tag}</span>
+                      </div>
+                      <div class="font-display text-xs sm:text-[13.5px] font-bold text-ink leading-tight">${n.name}</div>
+                      <div class="font-mono text-[9.5px] text-muted/85 truncate">${n.io}</div>
+                    </button>`).join('')}
+                </div>
+              </div>
+
+              <div data-deck-fr-readout class="p-4 rounded-xl bg-carbon border border-[#F59E0B]/35 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                  <span class="text-[#F59E0B] font-semibold">ETAPA ${firstFr.code} // ${firstFr.name.toUpperCase()}</span>
+                  <span class="text-muted truncate">${firstFr.io}</span>
+                </div>
+                <p class="text-[12.5px] text-ink/85 leading-relaxed">${firstFr.detail}</p>
+              </div>
             </div>
           </div>`;
       }
@@ -1805,6 +1830,26 @@
           });
         });
       } else if (p.id === 'fretefy') {
+        const viewBtns = slideEl.querySelectorAll('[data-deck-fr-view]');
+        const uiPanel = slideEl.querySelector('[data-deck-fr-panel="ui"]');
+        const archPanel = slideEl.querySelector('[data-deck-fr-panel="arch"]');
+        viewBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const v = btn.getAttribute('data-deck-fr-view');
+            if (uiPanel) uiPanel.classList.toggle('hidden', v !== 'ui');
+            if (archPanel) {
+              archPanel.classList.toggle('hidden', v !== 'arch');
+              archPanel.classList.toggle('flex', v === 'arch');
+            }
+            viewBtns.forEach((b) => {
+              const on = b === btn;
+              b.className = on
+                ? 'px-2.5 py-1 rounded bg-[#F59E0B] text-inkDark font-semibold transition-colors cursor-pointer'
+                : 'px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer';
+            });
+          });
+        });
+
         const btns = slideEl.querySelectorAll('[data-deck-fr]');
         const readout = slideEl.querySelector('[data-deck-fr-readout]');
         const stepBadge = slideEl.querySelector('[data-deck-fr-step]');
@@ -3701,10 +3746,28 @@
     ], 'CAMADA');
   }
 
-  // FRETEFY (3D ETL FLOW + 8 KPIS)
+  // FRETEFY (PAINEL REAL EM MOLDURA + 3D ETL FLOW + 8 KPIS)
   function buildFretefyInteractiveHTML(project) {
     return `
       <div class="space-y-5">
+        <div class="rounded-2xl bg-graphite border border-[#F59E0B]/30 p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-widest">
+            <span class="text-[#F59E0B]">PAINEL REAL // CARREGAMENTO &amp; TPV</span>
+            <span class="text-muted">DADOS CONFIDENCIAIS ANONIMIZADOS</span>
+          </div>
+          <div class="rounded-xl overflow-hidden border border-white/15 bg-[#131C24] shadow-[0_20px_44px_-16px_rgba(0,0,0,0.8)]">
+            <div class="h-6 px-3 bg-[#131C24] border-b border-white/10 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5" aria-hidden="true">
+                <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                <span class="w-2 h-2 rounded-full bg-white/20"></span>
+              </div>
+              <span class="font-mono text-[9px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
+              <span class="font-mono text-[8.5px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
+            </div>
+            <img src="assets/fretefy-real.jpg?v=20261129b" alt="Print real do painel de operações de carregamento automatizado em Excel e Power Query com dados confidenciais anonimizados" loading="lazy" decoding="async" class="w-full h-auto block" />
+          </div>
+        </div>
         ${buildIsometricWidgetHTML('fretefy-etl', 'FRETEFY ETL · 04 ESTÁGIOS 3D', 'Pipeline Power Query → TPV & 8 KPIs', project)}
 
         <div class="rounded-2xl bg-graphite border border-[#F59E0B]/35 p-5 sm:p-6">
