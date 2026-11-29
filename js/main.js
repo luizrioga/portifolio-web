@@ -3583,7 +3583,7 @@
         </div>
         <div class="editorial-photo-frame block w-full rounded-xl overflow-hidden border hairline-dark bg-carbon">
           <div class="relative aspect-[16/10] w-full overflow-hidden">
-            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop durante o NASA Space Apps Challenge" style="object-position: 50% 30%;" class="editorial-photo-img w-full h-full object-cover" />
+            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop durante o NASA Space Apps Challenge" style="object-position: 50% 62%;" class="editorial-photo-img w-full h-full object-cover" />
           </div>
           <div class="px-4 py-2.5 bg-carbon border-t hairline-dark font-mono text-[10px] text-muted flex justify-between">
             <span class="text-ink">EQUIPE BITMINDOP · CONCEITO AGROBIT</span>

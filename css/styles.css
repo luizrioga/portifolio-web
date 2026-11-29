@@ -615,7 +615,7 @@ main > section[id] {
 }
 
 .spacex-cinema-img--flipped {
-  object-position: 36% 24%;
+  object-position: 36% 64%;
   transform: scaleX(-1) scale(1.02);
 }
 
@@ -738,7 +738,7 @@ main > section[id] {
     filter: contrast(1.05) saturate(1.08) brightness(0.95);
   }
   .spacex-cinema-img--flipped {
-    object-position: 42% 24%;
+    object-position: 46% 56%;
     transform: none;
   }
   .spacex-cinema-band:hover .spacex-cinema-img,
