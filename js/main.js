@@ -152,7 +152,7 @@
   };
 
   /* ==========================================================================
-     2. CASES DOCUMENTADOS (FONTE ÚNICA DE VERDADE — 01 ÍRIS A 04 AGROBIT)
+     2. CASES DOCUMENTADOS (FONTE ÚNICA DE VERDADE — 01 ÍRIS A 03 FRETEFY)
      ========================================================================== */
   const PROJECTS = [
     {
@@ -272,45 +272,51 @@
         'Transformar percepções empíricas do pátio em 8 KPIs estruturados revela gargalos invisíveis em médias gerais.',
         'Automatizar na ferramenta que a equipe já usa acelera o entendimento e a adoção na rotina.'
       ]
-    },
-    {
-      id: 'agrobit',
-      index: '04',
-      accent: '#34D399',
-      isDemo: false,
-      period: '2026 · BITMINDOP',
-      scope: 'AgTech · Geoespacial · APIs · Conceito IoT',
-      roleShort: 'Co-desenvolvimento · APIs & ESP32',
-      resultLabel: 'ENTREGA //',
-      before: 'Consulta manual e dispersa em diferentes bases geográficas, climáticas e agronômicas atrasava a análise do terreno.',
-      after: 'Plataforma web única integrando OpenStreetMap, NASA POWER, Embrapa e síntese via Gemini API, somada ao conceito de sensor de solo com ESP32/Arduino.',
-      metric: null,
-      cardSummary: 'Plataforma web integrando OpenStreetMap, NASA POWER, Embrapa, Gemini API e conceito de sensor ESP32/Arduino.',
-      cardResult: 'Plataforma web unificando OpenStreetMap, NASA POWER, Embrapa e Gemini API, mais conceito de sensor de solo ESP32/Arduino.',
-      highlights: [
-        { k: 'INTEGRAÇÃO', v: 'OSM · NASA · Embrapa · IA' },
-        { k: 'TECNOLOGIAS', v: 'HTML · CSS · JS · APIs' },
-        { k: 'HARDWARE', v: 'Conceito ESP32 / Arduino' }
-      ],
-      name: 'AGROBIT · Bitmindop',
-      shortTag: 'AgTech · Geo · IA',
-      category: 'AgTech / Geoespacial / IA / Conceito IoT',
-      summary: 'Plataforma web de apoio à decisão agrícola co-desenvolvida com a equipe Bitmindop reunindo APIs abertas, IA e conceito de sensor de solo.',
-      problem: 'Consultar fontes geográficas, meteorológicas e agronômicas separadamente atrasava a leitura do terreno agrícola.',
-      built: 'Co-desenvolvi com a equipe Bitmindop a plataforma web orquestrando OpenStreetMap, NASA POWER, Embrapa e Gemini API, além da concepção do sensor de solo com ESP32 e Arduino.',
-      role: 'Co-desenvolvimento da arquitetura web, integração das APIs geoespaciais/climáticas e concepção do sensor de solo em ESP32/Arduino.',
-      stack: ['HTML / CSS / JS', 'OpenStreetMap', 'NASA POWER', 'Embrapa', 'Gemini API', 'ESP32 / Arduino'],
-      deliverables: [
-        'Plataforma web de apoio à decisão agrícola (equipe Bitmindop)',
-        'Integração OpenStreetMap + NASA POWER + Embrapa + Gemini API',
-        'Conceito de protótipo de sensor de solo com ESP32 e Arduino'
-      ],
-      learnings: [
-        'Normalizar APIs heterogêneas é essencial antes de aplicar síntese por IA.',
-        'Unir dados de satélite a um conceito de telemetria local aumenta a utilidade prática em campo.'
-      ]
     }
   ];
+
+  // Dossiês especiais fora da grade principal de projetos (ex.: maratonas/hackathons de ideação)
+  const EXTRA_CASES = {
+    agrobit: {
+      id: 'agrobit',
+      index: '48H',
+      isConcept: true,
+      badgeLabel: 'HACKATHON · 48H',
+      accent: '#34D399',
+      isDemo: false,
+      period: '2026 · NASA SPACE APPS',
+      scope: 'Hackathon 48h · Ideação AgTech · Conceito',
+      roleShort: 'Ideação em equipe · Conceito & Pitch',
+      resultLabel: 'CONCEITO PROPOSTO //',
+      before: 'Pequenos e médios produtores enfrentam fontes geográficas, climáticas e agronômicas dispersas e difíceis de cruzar na prática.',
+      after: 'Proposta conceitual desenhada em 48h com a equipe Bitmindop, reunindo em arquitetura única dados de OpenStreetMap, NASA POWER, Embrapa, síntese por IA e conceito de sensor de solo.',
+      metric: null,
+      cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop — ideação e arquitetura conceitual de proposta AgTech.',
+      cardResult: 'Conceito estruturado e defendido em pitch durante 48 horas no NASA Space Apps Challenge, combinando fontes abertas, IA e proposta de sensor local.',
+      highlights: [
+        { k: 'FORMATO', v: 'Hackathon Global · 48h' },
+        { k: 'ESCOPO', v: 'Ideação & Arquitetura Conceitual' },
+        { k: 'PROPOSTA', v: 'Dados Abertos · IA · Sensor Solo' }
+      ],
+      name: 'AGROBIT · NASA Space Apps',
+      shortTag: 'Hackathon · 48h',
+      category: 'Maratona Global / Ideação / Conceito AgTech',
+      summary: 'Participação de 48 horas no NASA Space Apps Challenge com a equipe Bitmindop — ideação, desenho da arquitetura conceitual e pitch de uma proposta AgTech unindo dados abertos, IA e sensor de solo.',
+      problem: 'No desafio do hackathon, partimos da dificuldade de pequenos produtores em cruzar dados geográficos, meteorológicos e agronômicos dispersos em plataformas diferentes.',
+      built: 'Em 48 horas com a equipe Bitmindop, estruturei o problema, desenhei a arquitetura conceitual da proposta (fontes abertas + síntese assistida por IA + conceito de sensor local) e apoiei a construção do pitch final.',
+      role: 'Ideação colaborativa, desenho da arquitetura conceitual de fontes abertas + IA e defesa técnica da proposta no pitch.',
+      stack: ['Ideação 48h', 'Arquitetura Conceitual', 'NASA Space Apps', 'Dados Abertos', 'IA Aplicada', 'Conceito IoT'],
+      deliverables: [
+        'Concepção e pitch da proposta AGROBIT em maratona de 48 horas (equipe Bitmindop)',
+        'Mapeamento conceitual das fontes OpenStreetMap, NASA POWER e Embrapa',
+        'Proposta de síntese assistida por IA somada ao conceito de sensor de solo local'
+      ],
+      learnings: [
+        'Em maratonas de 48 horas, clareza de problema e viabilidade da arquitetura pesam mais do que tentar abraçar escopo inviável.',
+        'Trabalhar sob prazo curto em equipe acelera tomada de decisão, comunicação técnica e defesa de pitch.'
+      ]
+    }
+  };
 
   /* ==========================================================================
      3. PRINCÍPIOS — 10 PENSADORES (CARROSSEL ORBITAL 3D RESTAURADO)
@@ -429,7 +435,7 @@
       tools: [
         { name: 'Excel', tier: 'core', projects: ['fretefy'], context: 'Modelagem analítica, cálculos automatizados e painéis operacionais na rotina industrial.' },
         { name: 'Power Query', tier: 'core', projects: ['fretefy'], context: 'Pipeline ETL reproduzível sobre bases logísticas do Fretefy.' },
-        { name: 'Análise de dados', tier: 'core', projects: ['fretefy', 'bigbag', 'agrobit'], context: 'Leitura de padrões, gargalos operacionais e dados ambientais.' },
+        { name: 'Análise de dados', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Leitura de padrões, gargalos operacionais e indicadores logísticos.' },
         { name: 'ETL', tier: 'project', projects: ['fretefy'], context: 'Limpeza e modelagem de dados brutos em bases confiáveis.' },
         { name: 'KPIs', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Estruturação de indicadores como TPV, estoque, backlog e eficiência.' },
         { name: 'Dashboards', tier: 'project', projects: ['fretefy'], context: 'Visões interativas por turno, dia da semana e tipo de veículo.' }
@@ -440,11 +446,11 @@
       label: 'DESENVOLVIMENTO',
       code: 'MOD.02',
       tools: [
-        { name: 'HTML', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Estrutura semântica para aplicações web operacionais.' },
-        { name: 'CSS', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Interfaces responsivas orientadas à clareza de uso.' },
-        { name: 'JavaScript', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Regras interativas, validações e consumo de APIs.' },
-        { name: 'Aplicações web', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Interfaces web sob medida para centralizar rotinas reais.' },
-        { name: 'Git & VS Code', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Versionamento e fluxo diário de desenvolvimento.' }
+        { name: 'HTML', tier: 'core', projects: ['bigbag'], context: 'Estrutura semântica para aplicações web operacionais.' },
+        { name: 'CSS', tier: 'core', projects: ['bigbag'], context: 'Interfaces responsivas orientadas à clareza de uso.' },
+        { name: 'JavaScript', tier: 'core', projects: ['bigbag'], context: 'Regras interativas, validações e consumo de APIs.' },
+        { name: 'Aplicações web', tier: 'core', projects: ['bigbag'], context: 'Interfaces web sob medida para centralizar rotinas reais.' },
+        { name: 'Git & VS Code', tier: 'core', projects: ['bigbag'], context: 'Versionamento e fluxo diário de desenvolvimento.' }
       ]
     },
     {
@@ -453,8 +459,7 @@
       code: 'MOD.03',
       tools: [
         { name: 'Firebase', tier: 'core', projects: ['bigbag'], context: 'Centralização em nuvem dos registros da triagem de Big Bags.' },
-        { name: 'Cloudflare R2', tier: 'project', projects: ['bigbag'], context: 'Armazenamento de objetos integrado ao fluxo digital da operação.' },
-        { name: 'OSM & NASA POWER', tier: 'project', projects: ['agrobit'], context: 'Consumo de APIs geoespaciais e climáticas no AGROBIT.' }
+        { name: 'Cloudflare R2', tier: 'project', projects: ['bigbag'], context: 'Armazenamento de objetos integrado ao fluxo digital da operação.' }
       ]
     },
     {
@@ -462,10 +467,10 @@
       label: 'IA APLICADA',
       code: 'MOD.04',
       tools: [
-        { name: 'Gemini', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Síntese assistida de relatórios operacionais e recomendações técnicas.' },
-        { name: 'APIs de IA', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Integração da Gemini API nos fluxos de Big Bags e AGROBIT.' },
-        { name: 'Prototipação com IA', tier: 'core', projects: ['bigbag', 'agrobit'], context: 'Aceleração de protótipos com revisão técnica humana.' },
-        { name: 'Engenharia de prompts', tier: 'project', projects: ['bigbag', 'agrobit'], context: 'Instruções estruturadas para síntese técnica e consistência documental.' }
+        { name: 'Gemini', tier: 'core', projects: ['bigbag'], context: 'Síntese assistida de relatórios executivos semanais na triagem de Big Bags.' },
+        { name: 'APIs de IA', tier: 'core', projects: ['bigbag'], context: 'Integração da Gemini API no fluxo automatizado de Big Bags.' },
+        { name: 'Prototipação com IA', tier: 'core', projects: ['bigbag'], context: 'Aceleração de protótipos e automações com revisão técnica humana.' },
+        { name: 'Engenharia de prompts', tier: 'project', projects: ['bigbag'], context: 'Instruções estruturadas para síntese técnica e consistência documental.' }
       ]
     },
     {
@@ -484,7 +489,7 @@
       code: 'MOD.06',
       tools: [
         { name: 'Automação industrial', tier: 'core', projects: ['iris', 'bigbag'], context: 'Formação técnica no IFMG e graduação em Eng. de Controle e Automação (UFOP).' },
-        { name: 'Arduino & ESP32', tier: 'core', projects: ['iris', 'agrobit'], context: 'Protótipos embarcados (Íris) e conceito de sensor de solo (AGROBIT).' },
+        { name: 'Arduino', tier: 'core', projects: ['iris'], context: 'Processamento embarcado, leitura de sensores e feedback háptico no Projeto Íris.' },
         { name: 'Microeletrônica', tier: 'project', projects: ['iris'], context: 'Circuitos, regulação de tensão e evolução Bit I → Bit II.' },
         { name: 'Otimização de processos', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Mapeamento de gargalos e melhoria contínua industrial.' },
         { name: 'Cronoanálise & controles', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Medição de tempos, listas de verificação, Qualyteam e rastreabilidade.' }
@@ -1479,7 +1484,7 @@
               </div>
             </div>
           </div>`;
-      } else if (p.id === 'fretefy') {
+      } else {
         mediaInner = `
           <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#F59E0B]/35 bg-[#100D08] p-1.5 flex flex-col">
             <div class="w-full h-full rounded-[9px] overflow-hidden border border-white/15 bg-[#131C24] flex flex-col shadow-lg">
@@ -1496,11 +1501,6 @@
                 <img src="assets/fretefy-real.jpg?v=20261129b" alt="Print real do painel operacional de carregamento Fretefy com dados confidenciais anonimizados" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-top select-none" />
               </div>
             </div>
-          </div>`;
-      } else {
-        mediaInner = `
-          <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#34D399]/35 bg-carbon">
-            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop apresentando a plataforma AGROBIT" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-[50%_72%] contrast-[1.04] saturate-[1.08] select-none" />
           </div>`;
       }
       return `
@@ -1582,57 +1582,38 @@
           </div>`;
       }
 
-      if (p.id === 'fretefy') {
-        return `
-          <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-3.5 lg:p-4">
-            <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-              <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>PAINEL REAL · FRETEFY</span>
-              <span class="text-muted">EXCEL · POWER QUERY</span>
-            </div>
-
-            <div class="flex-1 flex items-center justify-center group/fr">
-              <div class="w-full rounded-xl overflow-hidden border border-white/15 bg-[#131C24] shadow-[0_20px_44px_-16px_rgba(0,0,0,0.85)] transition-transform duration-500 group-hover/fr:scale-[1.01]">
-                <div class="h-6 px-3 bg-[#131C24] border-b border-white/10 flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5" aria-hidden="true">
-                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                  </div>
-                  <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
-                  <span class="font-mono text-[8px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
-                </div>
-                <img
-                  src="assets/fretefy-real.jpg?v=20261129b"
-                  alt="Print real do painel operacional de carregamento Fretefy gerado em Excel e Power Query com dados confidenciais anonimizados"
-                  loading="lazy"
-                  decoding="async"
-                  draggable="false"
-                  class="w-full max-h-[385px] object-contain bg-white block select-none"
-                />
-              </div>
-            </div>
-
-            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-              <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
-              <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
-            </div>
-          </div>`;
-      }
-
       return `
-        <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#070B09] border border-[#34D399]/30 p-3.5 lg:p-4">
+        <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-3.5 lg:p-4">
           <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-            <span class="text-[#34D399] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#34D399] acad-node-pulse"></span>AGTECH · BITMINDOP</span>
-            <span class="text-muted">NASA SPACE APPS</span>
+            <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>PAINEL REAL · FRETEFY</span>
+            <span class="text-muted">EXCEL · POWER QUERY</span>
           </div>
 
-          <div class="relative rounded-xl overflow-hidden border border-[#34D399]/30 bg-carbon flex-1 min-h-[320px] group/agro">
-            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop apresentando a plataforma AGROBIT" loading="lazy" decoding="async" draggable="false" class="absolute inset-0 w-full h-full object-cover object-[50%_85%] contrast-[1.04] saturate-[1.08] group-hover/agro:scale-[1.02] transition-transform duration-500 select-none" />
+          <div class="flex-1 flex items-center justify-center group/fr">
+            <div class="w-full rounded-xl overflow-hidden border border-white/15 bg-[#131C24] shadow-[0_20px_44px_-16px_rgba(0,0,0,0.85)] transition-transform duration-500 group-hover/fr:scale-[1.01]">
+              <div class="h-6 px-3 bg-[#131C24] border-b border-white/10 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5" aria-hidden="true">
+                  <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                </div>
+                <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
+                <span class="font-mono text-[8px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
+              </div>
+              <img
+                src="assets/fretefy-real.jpg?v=20261129b"
+                alt="Print real do painel operacional de carregamento Fretefy gerado em Excel e Power Query com dados confidenciais anonimizados"
+                loading="lazy"
+                decoding="async"
+                draggable="false"
+                class="w-full max-h-[385px] object-contain bg-white block select-none"
+              />
+            </div>
           </div>
 
           <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-            <span class="truncate">Plataforma web agrícola · mapa, clima, solo e IA com equipe Bitmindop</span>
-            <span class="text-[#34D399] shrink-0">OSM · NASA · ESP32</span>
+            <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
+            <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
           </div>
         </div>`;
     }
@@ -2849,8 +2830,13 @@
     if (byIdx) { openCaseModal(Number(byIdx.getAttribute('data-open-project'))); return; }
     const byId = e.target.closest('[data-open-project-by-id]');
     if (byId) {
-      const found = PROJECTS.findIndex((p) => p.id === byId.getAttribute('data-open-project-by-id'));
-      if (found >= 0) openCaseModal(found);
+      const targetId = byId.getAttribute('data-open-project-by-id');
+      const found = PROJECTS.findIndex((p) => p.id === targetId);
+      if (found >= 0) {
+        openCaseModal(found);
+      } else if (EXTRA_CASES[targetId]) {
+        openCaseModal(EXTRA_CASES[targetId]);
+      }
     }
   });
 
@@ -2869,7 +2855,20 @@
   // Torre arquitetural 3D + narrativa estruturada (Problema → O que construí → Resultado antes/depois)
   function buildIsometricWidgetHTML(widgetId, eyebrow, heading, project, rightExtra = '') {
     const accent = project.accent || '#C6F135';
-    const resultTitle = project.resultLabel === 'RESULTADO //' ? '03 // RESULTADO (ANTES / DEPOIS)' : '03 // ENTREGA (ANTES / DEPOIS)';
+    const isConcept = Boolean(project.isConcept);
+    const step1Title = isConcept ? '01 // DESAFIO DO HACKATHON' : '01 // PROBLEMA';
+    const step2Title = isConcept
+      ? '02 // ATUAÇÃO NA IDEAÇÃO'
+      : project.id === 'iris'
+        ? '02 // ATUAÇÃO NA SOLUÇÃO'
+        : '02 // O QUE CONSTRUÍ';
+    const resultTitle = isConcept
+      ? '03 // CONCEITO PROPOSTO'
+      : project.resultLabel === 'RESULTADO //'
+        ? '03 // RESULTADO (ANTES / DEPOIS)'
+        : '03 // ENTREGA (ANTES / DEPOIS)';
+    const beforeLabel = isConcept ? 'Cenário' : 'Antes';
+    const afterLabel = isConcept ? 'Proposta' : 'Depois';
     const metricBadge = project.metric
       ? `<div class="pt-1.5"><span class="inline-flex items-center px-2.5 py-1 rounded-md bg-graphite border hairline-dark font-mono text-[10px] font-semibold" style="color:${accent};">${project.metric}</span></div>`
       : '';
@@ -2918,7 +2917,7 @@
           <div class="lg:col-span-6 flex flex-col justify-between gap-3">
             <article class="dossier-narrative-card p-4 sm:p-5 rounded-xl bg-carbon border hairline-dark border-l-2 border-l-[#F59E0B]/85 space-y-1.5 flex-1 flex flex-col justify-center">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[10px] uppercase tracking-widest text-[#F59E0B] font-semibold">01 // PROBLEMA</span>
+                <span class="font-mono text-[10px] uppercase tracking-widest text-[#F59E0B] font-semibold">${step1Title}</span>
                 <svg class="w-3.5 h-3.5 text-[#F59E0B]/85 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.3 3.8L2.8 17a2 2 0 001.7 3h15a2 2 0 001.7-3L13.7 3.8a2 2 0 00-3.4 0z" />
                 </svg>
@@ -2928,7 +2927,7 @@
 
             <article class="dossier-narrative-card p-4 sm:p-5 rounded-xl bg-carbon border hairline-dark border-l-2 border-l-[#38BDF8]/85 space-y-1.5 flex-1 flex flex-col justify-center">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[10px] uppercase tracking-widest text-[#38BDF8] font-semibold">${project.id === 'iris' || project.id === 'agrobit' ? '02 // ATUAÇÃO NA SOLUÇÃO' : '02 // O QUE CONSTRUÍ'}</span>
+                <span class="font-mono text-[10px] uppercase tracking-widest text-[#38BDF8] font-semibold">${step2Title}</span>
                 <svg class="w-3.5 h-3.5 text-[#38BDF8]/85 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-4 3 4 3m8-6l4 3-4 3M14 5l-4 14" />
                 </svg>
@@ -2945,11 +2944,11 @@
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs leading-relaxed">
                 <div class="p-2.5 rounded-lg bg-graphite/80 border hairline-dark space-y-1">
-                  <div class="font-mono text-[9.5px] uppercase tracking-wider text-muted">Antes</div>
+                  <div class="font-mono text-[9.5px] uppercase tracking-wider text-muted">${beforeLabel}</div>
                   <p class="text-ink/80">${project.before}</p>
                 </div>
                 <div class="p-2.5 rounded-lg bg-graphite/80 border space-y-1" style="border-color:color-mix(in srgb, ${accent} 38%, transparent);">
-                  <div class="font-mono text-[9.5px] uppercase tracking-wider font-semibold" style="color:${accent};">Depois</div>
+                  <div class="font-mono text-[9.5px] uppercase tracking-wider font-semibold" style="color:${accent};">${afterLabel}</div>
                   <p class="text-ink/95">${project.after}</p>
                 </div>
               </div>
@@ -3570,25 +3569,25 @@
     ], 'ETL');
   }
 
-  // AGROBIT (CAMADAS 3D + FOTO DA EQUIPE NO RODAPÉ DO DOSSIÊ)
+  // AGROBIT (ARQUITETURA CONCEITUAL 3D · HACKATHON 48H + FOTO DA EQUIPE NO RODAPÉ)
   function buildAgrobitInteractiveHTML(project) {
-    return buildIsometricWidgetHTML('agrobit', 'INTEGRAÇÃO DE FONTES · BITMINDOP', 'Geoespacial + Clima + IA + Conceito IoT', project);
+    return buildIsometricWidgetHTML('agrobit', 'ARQUITETURA CONCEITUAL · HACKATHON 48H', 'Proposta desenhada em equipe · Dados Abertos + IA + IoT', project);
   }
 
   function buildAgrobitTeamPhotoHTML() {
     return `
       <div class="rounded-2xl bg-graphite border hairline-dark p-4 sm:p-6 space-y-3">
         <div class="flex items-center justify-between font-mono text-[11px]">
-          <span class="text-limeTech uppercase tracking-widest">EQUIPE BITMINDOP · AGROBIT</span>
-          <span class="text-muted">APRESENTAÇÃO DO PROJETO</span>
+          <span class="text-limeTech uppercase tracking-widest">EQUIPE BITMINDOP · NASA SPACE APPS</span>
+          <span class="text-muted">MARATONA DE 48 HORAS</span>
         </div>
         <div class="editorial-photo-frame block w-full rounded-xl overflow-hidden border hairline-dark bg-carbon">
           <div class="relative aspect-[16/10] w-full overflow-hidden">
-            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop apresentando o AGROBIT" style="object-position: 50% 82%;" class="editorial-photo-img w-full h-full object-cover" />
+            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop durante o NASA Space Apps Challenge" style="object-position: 50% 30%;" class="editorial-photo-img w-full h-full object-cover" />
           </div>
           <div class="px-4 py-2.5 bg-carbon border-t hairline-dark font-mono text-[10px] text-muted flex justify-between">
-            <span class="text-ink">EQUIPE BITMINDOP · AGROBIT</span>
-            <span class="text-limeTech">OSM · NASA · EMBRAPA · ESP32</span>
+            <span class="text-ink">EQUIPE BITMINDOP · CONCEITO AGROBIT</span>
+            <span class="text-limeTech">NASA SPACE APPS · 2026</span>
           </div>
         </div>
       </div>
@@ -3597,25 +3596,45 @@
 
   function bindAgrobitInteractive() {
     bindIsometricWidget('agrobit', [
-      { code: '01', name: 'OpenStreetMap', tech: 'Geoespacial', desc: 'Seleção da área na interface web extraindo coordenadas do terreno.', io: 'Seleção no mapa → Lat / Lon' },
-      { code: '02', name: 'NASA POWER', tech: 'API Climática', desc: 'Séries meteorológicas históricas e recentes integradas ao painel.', io: 'Lat/Lon → Clima e radiação' },
-      { code: '03', name: 'Embrapa', tech: 'Base Agronômica', desc: 'Parâmetros agrícolas contextualizando o cenário produtivo local.', io: 'Região → Referência técnica' },
-      { code: '04', name: 'Gemini API', tech: 'Síntese IA', desc: 'Interpretação integrada das fontes na interface web.', io: 'Multi-fontes → Recomendação clara' },
-      { code: '05', name: 'ESP32 / Arduino', tech: 'Conceito IoT', desc: 'Conceito de sensor de solo local para calibrar dados de satélite.', io: 'Telemetria de solo em campo' },
-      { code: '06', name: 'Decisão em Campo', tech: 'Plataforma Web', desc: 'Painel unificado de apoio à decisão construído pela equipe Bitmindop.', io: 'Leitura prática integrada' }
-    ], 'FONTE');
+      { code: '01', name: 'OpenStreetMap', tech: 'Fonte Proposta', desc: 'Ideia de seleção da área no mapa para extração automática de latitude e longitude do terreno.', io: 'Seleção no mapa → Lat / Lon' },
+      { code: '02', name: 'NASA POWER', tech: 'Dados Climáticos', desc: 'Proposta de cruzamento com séries meteorológicas históricas e radiação solar abertas.', io: 'Lat/Lon → Clima e radiação' },
+      { code: '03', name: 'Embrapa', tech: 'Base Agronômica', desc: 'Conceito de consulta a parâmetros agrícolas regionais para contextualizar o solo.', io: 'Região → Referência técnica' },
+      { code: '04', name: 'Síntese por IA', tech: 'Camada Conceitual', desc: 'Proposta de camada de IA para traduzir dados técnicos em recomendações legíveis ao produtor.', io: 'Multi-fontes → Leitura simples' },
+      { code: '05', name: 'Sensor de Solo', tech: 'Conceito IoT', desc: 'Ideia de nó local de medição em campo para calibrar os dados de satélite.', io: 'Conceito de telemetria local' },
+      { code: '06', name: 'Pitch & Defesa', tech: 'Maratona 48h', desc: 'Consolidação da arquitetura conceitual e apresentação da proposta pela equipe Bitmindop.', io: 'Ideação validada em 48 horas' }
+    ], 'PROPOSTA');
   }
 
-  function renderCaseModal(idx) {
+  let isStandaloneModal = false;
+
+  function renderCaseModal(target) {
     runModalCleanups();
-    currentProjectIndex = (idx + PROJECTS.length) % PROJECTS.length;
-    const p = PROJECTS[currentProjectIndex];
+    const isStandalone = typeof target === 'object' && target !== null;
+    isStandaloneModal = isStandalone;
+
+    let p;
+    let prevIdx = 0;
+    let nextIdx = 0;
+    let prevProj = null;
+    let nextProj = null;
+
+    if (isStandalone) {
+      p = target;
+    } else {
+      currentProjectIndex = (target + PROJECTS.length) % PROJECTS.length;
+      p = PROJECTS[currentProjectIndex];
+      prevIdx = (currentProjectIndex - 1 + PROJECTS.length) % PROJECTS.length;
+      nextIdx = (currentProjectIndex + 1) % PROJECTS.length;
+      prevProj = PROJECTS[prevIdx];
+      nextProj = PROJECTS[nextIdx];
+    }
+
+    if (modalPrevBtn) modalPrevBtn.classList.toggle('hidden', isStandalone);
+    if (modalNextBtn) modalNextBtn.classList.toggle('hidden', isStandalone);
+
     const accent = p.accent || '#C6F135';
     const totalPadded = String(PROJECTS.length).padStart(2, '0');
-    const prevIdx = (currentProjectIndex - 1 + PROJECTS.length) % PROJECTS.length;
-    const nextIdx = (currentProjectIndex + 1) % PROJECTS.length;
-    const prevProj = PROJECTS[prevIdx];
-    const nextProj = PROJECTS[nextIdx];
+    const caseBadgeText = p.badgeLabel || `CASE ${p.index} / ${totalPadded}`;
 
     modalIdxEl.textContent = p.index;
     modalIdxEl.style.backgroundColor = accent;
@@ -3641,6 +3660,35 @@
       ? `<div class="mt-2 inline-flex items-center px-2.5 py-1 rounded-md bg-carbon/85 border hairline-dark font-mono text-[10px] font-semibold" style="color:${accent};">${p.metric}</div>`
       : '';
 
+    const footerNavHTML = isStandalone
+      ? `
+        <div class="pt-2 border-t hairline-dark">
+          <button type="button" data-modal-jump="0" class="w-full group text-left p-4 rounded-xl bg-graphite border hairline-dark hover:border-limeTech/50 transition-all flex items-center justify-between gap-3 cursor-pointer">
+            <div class="min-w-0">
+              <div class="font-mono text-[9.5px] uppercase tracking-widest text-limeTech">EXPLORAR CASES CONCRETOS · 01 / ${totalPadded}</div>
+              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">Ver os ${PROJECTS.length} projetos em produção &amp; hardware →</div>
+            </div>
+            <span class="w-2 h-2 rounded-full bg-limeTech shrink-0"></span>
+          </button>
+        </div>`
+      : `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t hairline-dark">
+          <button type="button" data-modal-jump="${prevIdx}" class="group text-left p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">← CASE ANTERIOR · ${prevProj.index}</div>
+              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${prevProj.name}</div>
+            </div>
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${prevProj.accent || '#C6F135'};"></span>
+          </button>
+          <button type="button" data-modal-jump="${nextIdx}" class="group text-left sm:text-right p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between sm:flex-row-reverse gap-3">
+            <div class="min-w-0">
+              <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">PRÓXIMO CASE · ${nextProj.index} →</div>
+              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${nextProj.name}</div>
+            </div>
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${nextProj.accent || '#C6F135'};"></span>
+          </button>
+        </div>`;
+
     modalBody.innerHTML = `
       <!-- Cabeçalho do dossiê -->
       <div class="relative rounded-2xl bg-graphite border hairline-dark overflow-hidden p-5 sm:p-7 space-y-5">
@@ -3648,7 +3696,7 @@
 
         <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.14em]">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded font-semibold text-[#050606]" style="background:${accent};">CASE ${p.index} / ${totalPadded}</span>
+            <span class="px-2.5 py-0.5 rounded font-semibold text-[#050606]" style="background:${accent};">${caseBadgeText}</span>
             <span style="color:${accent};">${p.scope}</span>
           </div>
           <span class="text-muted">${p.period}</span>
@@ -3672,7 +3720,7 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 pt-1">
-          <span class="font-mono text-[9.5px] uppercase tracking-widest text-muted mr-1">TECNOLOGIAS:</span>
+          <span class="font-mono text-[9.5px] uppercase tracking-widest text-muted mr-1">${isStandalone ? 'TEMAS:' : 'TECNOLOGIAS:'}</span>
           ${p.stack.map((tech) => `<span class="px-2.5 py-1 rounded-md bg-carbon border hairline-dark font-mono text-[10.5px] text-ink/90">${tech}</span>`).join('')}
         </div>
       </div>
@@ -3709,7 +3757,7 @@
         <div class="lg:col-span-7 p-5 sm:p-6 rounded-2xl bg-graphite border hairline-dark space-y-3.5">
           <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
             <span style="color:${accent};" class="font-semibold">05 // APRENDIZADOS</span>
-            <span class="text-muted">CAMPO → SISTEMAS</span>
+            <span class="text-muted">${isStandalone ? 'HACKATHON 48H' : 'CAMPO → SISTEMAS'}</span>
           </div>
           <ul class="space-y-3">
             ${p.learnings
@@ -3728,22 +3776,7 @@
       ${trailingMediaBlock}
 
       <!-- Navegação entre cases -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t hairline-dark">
-        <button type="button" data-modal-jump="${prevIdx}" class="group text-left p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">← CASE ANTERIOR · ${prevProj.index}</div>
-            <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${prevProj.name}</div>
-          </div>
-          <span class="w-2 h-2 rounded-full shrink-0" style="background:${prevProj.accent || '#C6F135'};"></span>
-        </button>
-        <button type="button" data-modal-jump="${nextIdx}" class="group text-left sm:text-right p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between sm:flex-row-reverse gap-3">
-          <div class="min-w-0">
-            <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">PRÓXIMO CASE · ${nextProj.index} →</div>
-            <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${nextProj.name}</div>
-          </div>
-          <span class="w-2 h-2 rounded-full shrink-0" style="background:${nextProj.accent || '#C6F135'};"></span>
-        </button>
-      </div>
+      ${footerNavHTML}
     `;
 
     modalBody.querySelectorAll('[data-modal-jump]').forEach((btn) => {
@@ -3766,10 +3799,10 @@
     window.dispatchEvent(new CustomEvent('portfolio:case-opened', { detail: { id: p.id } }));
   }
 
-  function openCaseModal(idx) {
+  function openCaseModal(target) {
     lastFocusedEl = document.activeElement;
     setBackgroundPaused(true);
-    renderCaseModal(idx);
+    renderCaseModal(target);
     modalEl.setAttribute('data-open', 'true');
     modalEl.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
@@ -3778,6 +3811,7 @@
 
   function closeCaseModal() {
     runModalCleanups();
+    isStandaloneModal = false;
     modalEl.setAttribute('data-open', 'false');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
@@ -3785,16 +3819,16 @@
     if (lastFocusedEl && typeof lastFocusedEl.focus === 'function') lastFocusedEl.focus();
   }
 
-  modalPrevBtn.addEventListener('click', () => renderCaseModal(currentProjectIndex - 1));
-  modalNextBtn.addEventListener('click', () => renderCaseModal(currentProjectIndex + 1));
+  modalPrevBtn.addEventListener('click', () => { if (!isStandaloneModal) renderCaseModal(currentProjectIndex - 1); });
+  modalNextBtn.addEventListener('click', () => { if (!isStandaloneModal) renderCaseModal(currentProjectIndex + 1); });
   modalCloseBtn.addEventListener('click', closeCaseModal);
   modalEl.addEventListener('click', (e) => { if (e.target === modalEl) closeCaseModal(); });
 
   document.addEventListener('keydown', (e) => {
     if (modalEl && modalEl.getAttribute('data-open') === 'true') {
       if (e.key === 'Escape') closeCaseModal();
-      else if (e.key === 'ArrowRight') renderCaseModal(currentProjectIndex + 1);
-      else if (e.key === 'ArrowLeft') renderCaseModal(currentProjectIndex - 1);
+      else if (!isStandaloneModal && e.key === 'ArrowRight') renderCaseModal(currentProjectIndex + 1);
+      else if (!isStandaloneModal && e.key === 'ArrowLeft') renderCaseModal(currentProjectIndex - 1);
       return;
     }
     if (e.key === 'Escape' && mobileDrawer && mobileDrawer.getAttribute('data-open') === 'true') {

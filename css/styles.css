@@ -614,6 +614,15 @@ main > section[id] {
   filter: contrast(1.08) saturate(1.14) brightness(0.88);
 }
 
+.spacex-cinema-img--flipped {
+  object-position: 36% 24%;
+  transform: scaleX(-1) scale(1.02);
+}
+
+.spacex-cinema-band:hover .spacex-cinema-img--flipped {
+  transform: scaleX(-1) scale(1.06);
+}
+
 .spacex-cinema-vignette {
   position: absolute;
   inset: 0;
@@ -728,7 +737,12 @@ main > section[id] {
     transform: none;
     filter: contrast(1.05) saturate(1.08) brightness(0.95);
   }
-  .spacex-cinema-band:hover .spacex-cinema-img {
+  .spacex-cinema-img--flipped {
+    object-position: 42% 24%;
+    transform: none;
+  }
+  .spacex-cinema-band:hover .spacex-cinema-img,
+  .spacex-cinema-band:hover .spacex-cinema-img--flipped {
     transform: none;
   }
   .spacex-cinema-vignette {
@@ -3120,6 +3134,14 @@ body.blueprint-mode article {
   .spacex-cinema-img {
     transition: none !important;
     transform: none !important;
+  }
+  .spacex-cinema-img--flipped {
+    transform: scaleX(-1) !important;
+  }
+  @media (max-width: 767px) {
+    .spacex-cinema-img--flipped {
+      transform: none !important;
+    }
   }
   .iso-spine__pulse,
   .iso-spine__sync,
