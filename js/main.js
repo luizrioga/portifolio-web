@@ -240,7 +240,7 @@
       accent: '#F59E0B',
       isDemo: false,
       period: '2026 · ACTECH',
-      scope: 'ETL · Power Query · BI Logístico',
+      scope: 'ETL · Power Query · Excel',
       roleShort: 'Modelagem ETL & 8 KPIs',
       resultLabel: 'RESULTADO //',
       before: 'Extrações brutas do Fretefy exigiam tratamento, atualizações e conferências manuais demoradas; 8 indicadores logísticos eram acompanhados apenas de forma empírica.',
@@ -254,7 +254,7 @@
         { k: 'KPIS CALCULADOS', v: '08 Indicadores Logísticos' }
       ],
       name: 'Automação de Dados Fretefy',
-      shortTag: 'ETL & BI Logístico',
+      shortTag: 'ETL & Indicadores',
       category: 'Análise de Dados / ETL / Logística',
       summary: 'Fluxo ETL em Excel e Power Query transformando extrações brutas do Fretefy em visões logísticas com 8 KPIs automatizados.',
       problem: 'As extrações brutas do Fretefy exigiam tratamento, atualizações e conferências manuais demoradas, sem um caminho simples de automação — e vários KPIs logísticos eram acompanhados apenas na base empírica.',
@@ -1453,29 +1453,6 @@
     const statusEl = document.getElementById('works-carousel-status');
     if (!carouselEl || !viewport || !track || !dotsWrap || !PROJECTS.length) return;
 
-    const BIGBAG_NODES = [
-      { code: '01', name: 'Sistema Web', short: 'Web App', tag: 'HTML · CSS · JS', detail: 'Interface de chão de fábrica para registro diário de triagem, estoque, backlog e chegadas.', io: 'Operação → Registro estruturado' },
-      { code: '02', name: 'Firebase', short: 'Firebase', tag: 'Banco em Nuvem', detail: 'Sincronização em tempo real dos lotes triados, substituindo controles fragmentados.', io: 'Formulário → Base central' },
-      { code: '03', name: 'Cloudflare R2', short: 'Cloud R2', tag: 'Storage', detail: 'Armazenamento de evidências e anexos operacionais integrados diretamente aos registros.', io: 'Evidências → Armazenamento seguro' },
-      { code: '04', name: 'Gemini API', short: 'Gemini IA', tag: 'IA Aplicada', detail: 'Síntese automática dos dados de triagem em texto executivo pronto para leitura rápida.', io: 'Dados brutos → Resumo semanal' },
-      { code: '05', name: 'Power Automate', short: 'Automate', tag: 'Automação', detail: 'Orquestração do disparo recorrente sem dependência de montagem manual de relatórios.', io: 'Gatilho → Fluxo automático' },
-      { code: '06', name: 'Envio Semanal', short: 'Semanal', tag: 'Visibilidade', detail: 'Distribuição semanal de estoque, backlog e chegadas para os interessados da empresa.', io: 'Indicadores → Equipe alinhada' }
-    ];
-
-    const FRETEFY_NODES = [
-      { code: '01', name: 'Extração Fretefy', tag: 'Base Bruta', detail: 'Exportação das movimentações de carregamento e pátio diretamente do Fretefy sem retrabalho na origem.', io: 'Fretefy → Base bruta' },
-      { code: '02', name: 'Power Query ETL', tag: 'Tratamento', detail: 'Pipeline reutilizável com limpeza, padronização de datas/horários e cálculo automático de intervalos operacionais.', io: 'Base bruta → Dados tratados' },
-      { code: '03', name: 'Modelo & 8 KPIs', tag: 'Tabelas Dinâmicas', detail: 'Fechamento do TPV mensal em menos de 5 minutos e estruturação de 8 KPIs por turno, dia da semana, doca e frota.', io: 'Dados tratados → TPV & 8 KPIs' },
-      { code: '04', name: 'Painel Operacional', tag: 'BI Logístico', detail: 'Visão analítica consolidada substituindo acompanhamento empírico por leitura objetiva de gargalos e capacidade.', io: 'Indicadores → Visibilidade em área' }
-    ];
-
-    const AGROBIT_SOURCES = [
-      { code: '01', name: 'OpenStreetMap', tag: 'Geoespacial', detail: 'Delimitação interativa da propriedade no mapa com extração automática de latitude e longitude.' },
-      { code: '02', name: 'NASA POWER', tag: 'Clima & Radiação', detail: 'Séries meteorológicas históricas e recentes integradas ao fluxo de análise da plataforma.' },
-      { code: '03', name: 'Embrapa', tag: 'Base Agronômica', detail: 'Parâmetros agrícolas regionais contextualizando a leitura de solo e produtividade.' },
-      { code: '04', name: 'Gemini + ESP32', tag: 'IA & Conceito IoT', detail: 'Síntese inteligente das fontes somada ao conceito de sensor de solo local com ESP32/Arduino.' }
-    ];
-
     function buildMobilePreviewHTML(p, th) {
       const year = (p.period || '').split(' · ')[0];
       let mediaInner = '';
@@ -1569,192 +1546,93 @@
       }
 
       if (p.id === 'bigbag') {
-        const first = BIGBAG_NODES[0];
         return `
-          <div class="h-full flex flex-col justify-between gap-3.5 rounded-2xl bg-[#070A0D] border border-[#38BDF8]/30 p-4 lg:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
+          <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#070A0D] border border-[#38BDF8]/30 p-3.5 lg:p-4">
+            <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
               <span class="text-[#38BDF8] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] acad-node-pulse"></span>APLICAÇÃO REAL · BIG BAGS</span>
-              <div class="inline-flex p-0.5 rounded-lg bg-carbon border hairline-dark text-[9.5px]">
-                <button type="button" data-deck-bb-view="ui" class="px-2.5 py-1 rounded bg-[#38BDF8] text-[#050606] font-semibold transition-colors cursor-pointer">Aplicação</button>
-                <button type="button" data-deck-bb-view="arch" class="px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer">Arquitetura (06)</button>
-              </div>
+              <span class="text-muted">EM PRODUÇÃO · 2026</span>
             </div>
 
-            <div data-deck-bb-panel="ui" class="flex-1 flex flex-col justify-between gap-3">
-              <div class="relative flex-1 min-h-[295px] rounded-xl border border-white/[0.08] bg-[radial-gradient(circle_at_50%_0%,rgba(16,185,129,0.14),rgba(7,12,11,0.94)_72%)] p-3 lg:p-3.5 flex items-center justify-center overflow-hidden group/bb">
-                <div class="w-full rounded-xl overflow-hidden border border-white/15 bg-[#0C1915] shadow-[0_22px_48px_-14px_rgba(0,0,0,0.88)] transition-transform duration-500 group-hover/bb:scale-[1.012]">
-                  <div class="h-6 px-3 bg-[#0C1915] border-b border-white/10 flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5" aria-hidden="true">
-                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                    </div>
-                    <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">big-bags · visao-executiva</span>
-                    <span class="font-mono text-[8px] text-[#34D399] uppercase tracking-wider shrink-0">● EM PRODUÇÃO</span>
+            <div class="flex-1 flex items-center justify-center group/bb">
+              <div class="w-full rounded-xl overflow-hidden border border-white/15 bg-[#0C1915] shadow-[0_20px_44px_-16px_rgba(0,0,0,0.85)] transition-transform duration-500 group-hover/bb:scale-[1.01]">
+                <div class="h-6 px-3 bg-[#0C1915] border-b border-white/10 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5" aria-hidden="true">
+                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
                   </div>
-                  <img
-                    src="assets/bigbag-real.png?v=20261129a"
-                    alt="Print real da aplicação web de Triagem de Big Bags com dados sensíveis anonimizados"
-                    loading="lazy"
-                    decoding="async"
-                    draggable="false"
-                    class="w-full h-auto block select-none"
-                  />
+                  <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">big-bags · visao-executiva</span>
+                  <span class="font-mono text-[8px] text-[#34D399] uppercase tracking-wider shrink-0">● EM PRODUÇÃO</span>
                 </div>
-              </div>
-              <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-                <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
-                <span class="text-[#38BDF8] shrink-0">FIREBASE · R2 · IA</span>
+                <img
+                  src="assets/bigbag-real.png?v=20261129a"
+                  alt="Print real da aplicação web de Triagem de Big Bags com dados confidenciais anonimizados"
+                  loading="lazy"
+                  decoding="async"
+                  draggable="false"
+                  class="w-full h-auto block select-none"
+                />
               </div>
             </div>
 
-            <div data-deck-bb-panel="arch" class="hidden flex-1 flex-col justify-between gap-3">
-              <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-                <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent"></div>
-              </div>
-
-              <div class="relative flex-1 rounded-xl border border-white/[0.06] bg-[#0A0E13]/80 p-3 lg:p-3.5 flex flex-col justify-center gap-2.5">
-                <div class="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80 px-0.5">
-                  <span>FLUXO EM NUVEM · 01 → 06</span>
-                  <span data-deck-bb-step class="text-[#38BDF8] font-semibold">CAMADA 01 / 06</span>
-                </div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  ${BIGBAG_NODES.map((n, i) => `
-                    <button type="button" data-deck-bb="${i}" data-active="${i === 0}" aria-pressed="${i === 0}" style="--node-accent:#38BDF8;" class="stage-node-btn text-left p-3.5 rounded-xl bg-[#0D1218] border border-white/10 space-y-1.5 cursor-pointer">
-                      <div class="flex items-center justify-between gap-1.5 font-mono text-[9.5px]">
-                        <span class="text-[#38BDF8] font-semibold">${n.code}</span>
-                        <span class="text-muted truncate">${n.tag}</span>
-                      </div>
-                      <div class="font-display text-xs sm:text-[13px] font-bold text-ink leading-tight">${n.name}</div>
-                      <div class="font-mono text-[9px] text-muted/80 truncate">${n.io}</div>
-                    </button>`).join('')}
-                </div>
-              </div>
-
-              <div data-deck-bb-readout class="p-4 rounded-xl bg-carbon border border-[#38BDF8]/35 space-y-1.5">
-                <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                  <span class="text-[#38BDF8] font-semibold">CAMADA ${first.code} // ${first.name.toUpperCase()}</span>
-                  <span class="text-muted truncate">${first.io}</span>
-                </div>
-                <p class="text-[12.5px] text-ink/85 leading-relaxed">${first.detail}</p>
-              </div>
+            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
+              <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
+              <span class="text-[#38BDF8] shrink-0">FIREBASE · R2 · IA</span>
             </div>
           </div>`;
       }
 
       if (p.id === 'fretefy') {
-        const firstFr = FRETEFY_NODES[0];
         return `
-          <div class="h-full flex flex-col justify-between gap-3.5 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-4 lg:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
+          <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-3.5 lg:p-4">
+            <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
               <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>PAINEL REAL · FRETEFY</span>
-              <div class="inline-flex p-0.5 rounded-lg bg-carbon border hairline-dark text-[9.5px]">
-                <button type="button" data-deck-fr-view="ui" class="px-2.5 py-1 rounded bg-[#F59E0B] text-inkDark font-semibold transition-colors cursor-pointer">Painel BI</button>
-                <button type="button" data-deck-fr-view="arch" class="px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer">Arquitetura (04)</button>
-              </div>
+              <span class="text-muted">EXCEL · POWER QUERY</span>
             </div>
 
-            <div data-deck-fr-panel="ui" class="flex-1 flex flex-col justify-between gap-3">
-              <div class="relative flex-1 min-h-[295px] rounded-xl border border-white/[0.08] bg-[radial-gradient(circle_at_50%_0%,rgba(245,158,11,0.12),rgba(11,9,7,0.95)_72%)] p-3 lg:p-3.5 flex items-center justify-center overflow-hidden group/fr">
-                <div class="w-full max-w-[478px] mx-auto rounded-xl overflow-hidden border border-white/15 bg-[#131C24] shadow-[0_22px_48px_-14px_rgba(0,0,0,0.88)] transition-transform duration-500 group-hover/fr:scale-[1.012]">
-                  <div class="h-6 px-3 bg-[#131C24] border-b border-white/10 flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5" aria-hidden="true">
-                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                      <span class="w-2 h-2 rounded-full bg-white/20"></span>
-                    </div>
-                    <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
-                    <span class="font-mono text-[8px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
+            <div class="flex-1 flex items-center justify-center group/fr">
+              <div class="w-full rounded-xl overflow-hidden border border-white/15 bg-[#131C24] shadow-[0_20px_44px_-16px_rgba(0,0,0,0.85)] transition-transform duration-500 group-hover/fr:scale-[1.01]">
+                <div class="h-6 px-3 bg-[#131C24] border-b border-white/10 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5" aria-hidden="true">
+                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
+                    <span class="w-2 h-2 rounded-full bg-white/20"></span>
                   </div>
-                  <img
-                    src="assets/fretefy-real.jpg?v=20261129b"
-                    alt="Print real do painel operacional de carregamento Fretefy gerado em Power Query com dados confidenciais anonimizados"
-                    loading="lazy"
-                    decoding="async"
-                    draggable="false"
-                    class="w-full h-auto block select-none"
-                  />
+                  <span class="font-mono text-[8.5px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
+                  <span class="font-mono text-[8px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
                 </div>
-              </div>
-              <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-                <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
-                <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
+                <img
+                  src="assets/fretefy-real.jpg?v=20261129b"
+                  alt="Print real do painel operacional de carregamento Fretefy gerado em Excel e Power Query com dados confidenciais anonimizados"
+                  loading="lazy"
+                  decoding="async"
+                  draggable="false"
+                  class="w-full max-h-[385px] object-contain bg-white block select-none"
+                />
               </div>
             </div>
 
-            <div data-deck-fr-panel="arch" class="hidden flex-1 flex-col justify-between gap-3">
-              <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-                <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent"></div>
-              </div>
-
-              <div class="relative flex-1 rounded-xl border border-white/[0.06] bg-[#100D09]/80 p-3 lg:p-3.5 flex flex-col justify-center gap-2.5">
-                <div class="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-muted/80 px-0.5">
-                  <span>PIPELINE ETL · 01 → 04</span>
-                  <span data-deck-fr-step class="text-[#F59E0B] font-semibold">ETAPA 01 / 04</span>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                  ${FRETEFY_NODES.map((n, i) => `
-                    <button type="button" data-deck-fr="${i}" data-active="${i === 0}" aria-pressed="${i === 0}" style="--node-accent:#F59E0B;" class="stage-node-btn text-left p-4 rounded-xl bg-[#15110B] border border-white/10 space-y-2 cursor-pointer">
-                      <div class="flex items-center justify-between gap-1.5 font-mono text-[9.5px]">
-                        <span class="text-[#F59E0B] font-semibold">${n.code}</span>
-                        <span class="text-muted truncate">${n.tag}</span>
-                      </div>
-                      <div class="font-display text-xs sm:text-[13.5px] font-bold text-ink leading-tight">${n.name}</div>
-                      <div class="font-mono text-[9.5px] text-muted/85 truncate">${n.io}</div>
-                    </button>`).join('')}
-                </div>
-              </div>
-
-              <div data-deck-fr-readout class="p-4 rounded-xl bg-carbon border border-[#F59E0B]/35 space-y-1.5">
-                <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                  <span class="text-[#F59E0B] font-semibold">ETAPA ${firstFr.code} // ${firstFr.name.toUpperCase()}</span>
-                  <span class="text-muted truncate">${firstFr.io}</span>
-                </div>
-                <p class="text-[12.5px] text-ink/85 leading-relaxed">${firstFr.detail}</p>
-              </div>
+            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
+              <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
+              <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
             </div>
           </div>`;
       }
 
-      const firstSrc = AGROBIT_SOURCES[0];
       return `
-        <div class="h-full flex flex-col justify-between gap-3.5 rounded-2xl bg-[#070B09] border border-[#34D399]/30 p-4 lg:p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
+        <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#070B09] border border-[#34D399]/30 p-3.5 lg:p-4">
+          <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
             <span class="text-[#34D399] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#34D399] acad-node-pulse"></span>AGTECH · BITMINDOP</span>
-            <div class="inline-flex p-0.5 rounded-lg bg-carbon border hairline-dark text-[9.5px]">
-              <button type="button" data-deck-agro-view="ui" class="px-2.5 py-1 rounded bg-[#34D399] text-[#050606] font-semibold transition-colors cursor-pointer">Equipe</button>
-              <button type="button" data-deck-agro-view="arch" class="px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer">Arquitetura (04)</button>
-            </div>
+            <span class="text-muted">NASA SPACE APPS</span>
           </div>
 
-          <div data-deck-agro-panel="ui" class="flex-1 flex flex-col justify-between gap-3">
-            <div class="relative rounded-xl overflow-hidden border border-[#34D399]/30 bg-carbon flex-1 min-h-[310px] group/agro">
-              <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop apresentando a plataforma AGROBIT" loading="lazy" decoding="async" draggable="false" class="absolute inset-0 w-full h-full object-cover object-[50%_85%] contrast-[1.04] saturate-[1.08] group-hover/agro:scale-[1.02] transition-transform duration-500 select-none" />
-            </div>
-            <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
-              <span>Plataforma web agrícola · mapa, clima, solo e IA com equipe Bitmindop</span>
-              <span class="text-[#34D399] shrink-0">OSM · NASA · ESP32</span>
-            </div>
+          <div class="relative rounded-xl overflow-hidden border border-[#34D399]/30 bg-carbon flex-1 min-h-[320px] group/agro">
+            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop apresentando a plataforma AGROBIT" loading="lazy" decoding="async" draggable="false" class="absolute inset-0 w-full h-full object-cover object-[50%_85%] contrast-[1.04] saturate-[1.08] group-hover/agro:scale-[1.02] transition-transform duration-500 select-none" />
           </div>
 
-          <div data-deck-agro-panel="arch" class="hidden flex-1 flex-col justify-between gap-3">
-            <div class="relative h-[2px] w-full rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-              <div class="mission-pipe-beam h-full w-1/2 bg-gradient-to-r from-transparent via-[#34D399] to-transparent"></div>
-            </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              ${AGROBIT_SOURCES.map((s, i) => `
-                <button type="button" data-deck-agro="${i}" data-active="${i === 0}" style="--node-accent:#34D399;" class="stage-node-btn text-left p-3.5 rounded-xl bg-[#0B120F] border border-white/10 space-y-1.5 cursor-pointer">
-                  <div class="flex items-center justify-between font-mono text-[9.5px]">
-                    <span class="text-[#34D399] font-semibold">${s.code}</span>
-                    <span class="text-muted truncate">${s.tag}</span>
-                  </div>
-                  <div class="font-display text-xs sm:text-[13px] font-bold text-ink leading-tight">${s.name}</div>
-                </button>`).join('')}
-            </div>
-            <div data-deck-agro-readout class="p-3.5 rounded-xl bg-carbon border border-[#34D399]/30 space-y-1.5">
-              <div class="font-mono text-[10px] text-[#34D399] font-semibold uppercase tracking-wider">FONTE ${firstSrc.code} // ${firstSrc.name.toUpperCase()}</div>
-              <p class="text-xs text-ink/85 leading-relaxed">${firstSrc.detail}</p>
-            </div>
+          <div class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10px] text-ink/80 flex items-center justify-between gap-2">
+            <span class="truncate">Plataforma web agrícola · mapa, clima, solo e IA com equipe Bitmindop</span>
+            <span class="text-[#34D399] shrink-0">OSM · NASA · ESP32</span>
           </div>
         </div>`;
     }
@@ -1785,123 +1663,6 @@
                 ? 'px-2.5 py-1 rounded-md bg-limeTech text-inkDark font-semibold transition-colors cursor-pointer'
                 : 'px-2.5 py-1 rounded-md text-muted hover:text-ink transition-colors cursor-pointer';
             });
-          });
-        });
-      } else if (p.id === 'bigbag') {
-        const viewBtns = slideEl.querySelectorAll('[data-deck-bb-view]');
-        const uiPanel = slideEl.querySelector('[data-deck-bb-panel="ui"]');
-        const archPanel = slideEl.querySelector('[data-deck-bb-panel="arch"]');
-        viewBtns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-deck-bb-view');
-            if (uiPanel) uiPanel.classList.toggle('hidden', v !== 'ui');
-            if (archPanel) {
-              archPanel.classList.toggle('hidden', v !== 'arch');
-              archPanel.classList.toggle('flex', v === 'arch');
-            }
-            viewBtns.forEach((b) => {
-              const on = b === btn;
-              b.className = on
-                ? 'px-2.5 py-1 rounded bg-[#38BDF8] text-[#050606] font-semibold transition-colors cursor-pointer'
-                : 'px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer';
-            });
-          });
-        });
-
-        const btns = slideEl.querySelectorAll('[data-deck-bb]');
-        const readout = slideEl.querySelector('[data-deck-bb-readout]');
-        const stepBadge = slideEl.querySelector('[data-deck-bb-step]');
-        btns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const node = BIGBAG_NODES[Number(btn.getAttribute('data-deck-bb'))];
-            if (!node || !readout) return;
-            btns.forEach((b) => {
-              const on = b === btn;
-              b.setAttribute('data-active', String(on));
-              b.setAttribute('aria-pressed', String(on));
-            });
-            if (stepBadge) stepBadge.textContent = `CAMADA ${node.code} / 06`;
-            readout.innerHTML = `
-              <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                <span class="text-[#38BDF8] font-semibold">CAMADA ${node.code} // ${node.name.toUpperCase()}</span>
-                <span class="text-muted truncate">${node.io}</span>
-              </div>
-              <p class="text-[12.5px] text-ink/85 leading-relaxed">${node.detail}</p>`;
-          });
-        });
-      } else if (p.id === 'fretefy') {
-        const viewBtns = slideEl.querySelectorAll('[data-deck-fr-view]');
-        const uiPanel = slideEl.querySelector('[data-deck-fr-panel="ui"]');
-        const archPanel = slideEl.querySelector('[data-deck-fr-panel="arch"]');
-        viewBtns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-deck-fr-view');
-            if (uiPanel) uiPanel.classList.toggle('hidden', v !== 'ui');
-            if (archPanel) {
-              archPanel.classList.toggle('hidden', v !== 'arch');
-              archPanel.classList.toggle('flex', v === 'arch');
-            }
-            viewBtns.forEach((b) => {
-              const on = b === btn;
-              b.className = on
-                ? 'px-2.5 py-1 rounded bg-[#F59E0B] text-inkDark font-semibold transition-colors cursor-pointer'
-                : 'px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer';
-            });
-          });
-        });
-
-        const btns = slideEl.querySelectorAll('[data-deck-fr]');
-        const readout = slideEl.querySelector('[data-deck-fr-readout]');
-        const stepBadge = slideEl.querySelector('[data-deck-fr-step]');
-        btns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const node = FRETEFY_NODES[Number(btn.getAttribute('data-deck-fr'))];
-            if (!node || !readout) return;
-            btns.forEach((b) => {
-              const on = b === btn;
-              b.setAttribute('data-active', String(on));
-              b.setAttribute('aria-pressed', String(on));
-            });
-            if (stepBadge) stepBadge.textContent = `ETAPA ${node.code} / 04`;
-            readout.innerHTML = `
-              <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                <span class="text-[#F59E0B] font-semibold">ETAPA ${node.code} // ${node.name.toUpperCase()}</span>
-                <span class="text-muted truncate">${node.io}</span>
-              </div>
-              <p class="text-[12.5px] text-ink/85 leading-relaxed">${node.detail}</p>`;
-          });
-        });
-      } else if (p.id === 'agrobit') {
-        const viewBtns = slideEl.querySelectorAll('[data-deck-agro-view]');
-        const uiPanel = slideEl.querySelector('[data-deck-agro-panel="ui"]');
-        const archPanel = slideEl.querySelector('[data-deck-agro-panel="arch"]');
-        viewBtns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-deck-agro-view');
-            if (uiPanel) uiPanel.classList.toggle('hidden', v !== 'ui');
-            if (archPanel) {
-              archPanel.classList.toggle('hidden', v !== 'arch');
-              archPanel.classList.toggle('flex', v === 'arch');
-            }
-            viewBtns.forEach((b) => {
-              const on = b === btn;
-              b.className = on
-                ? 'px-2.5 py-1 rounded bg-[#34D399] text-[#050606] font-semibold transition-colors cursor-pointer'
-                : 'px-2.5 py-1 rounded text-muted hover:text-ink transition-colors cursor-pointer';
-            });
-          });
-        });
-
-        const btns = slideEl.querySelectorAll('[data-deck-agro]');
-        const readout = slideEl.querySelector('[data-deck-agro-readout]');
-        btns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const src = AGROBIT_SOURCES[Number(btn.getAttribute('data-deck-agro'))];
-            if (!src || !readout) return;
-            btns.forEach((b) => b.setAttribute('data-active', String(b === btn)));
-            readout.innerHTML = `
-              <div class="font-mono text-[10px] text-[#34D399] font-semibold uppercase tracking-wider">FONTE ${src.code} // ${src.name.toUpperCase()}</div>
-              <p class="text-xs text-ink/85 leading-relaxed">${src.detail}</p>`;
           });
         });
       }
@@ -3805,7 +3566,7 @@
       { code: '01', name: 'Ingestão Fretefy', tech: 'Power Query', desc: 'Importação estruturada das extrações logísticas em fluxo repetível.', io: 'Exportação Fretefy → Base pronta' },
       { code: '02', name: 'Pipeline ETL', tech: 'Transformação Auto', desc: 'Tipagem, limpeza temporal e classificação automática sem conferências manuais.', io: 'Atualização padronizada em 1 clique' },
       { code: '03', name: 'TPV & 8 KPIs', tech: 'Empírico → Dados', desc: 'Geração do TPV mensal em menos de 5 minutos e estruturação de 8 KPIs.', io: '8 KPIs confiáveis em < 5 min' },
-      { code: '04', name: 'Dashboard BI', tech: 'Tabelas Dinâmicas', desc: 'Visões interativas por histórico, dia da semana, turno, frota e capacidade operacional.', io: 'Leitura objetiva de gargalos' }
+      { code: '04', name: 'Painel em Excel', tech: 'Tabelas Dinâmicas', desc: 'Visões interativas por histórico, dia da semana, turno, frota e capacidade operacional.', io: 'Leitura objetiva de gargalos' }
     ], 'ETL');
   }
 
@@ -4650,7 +4411,7 @@
         tag: 'CURSOS & FOCO ATUAL',
         items: [
           { cat: 'IA & WORKSHOPS', title: 'CustomGPTs & IA', sub: 'Oficinas IFMG · Gemini', color: '#C6F135', pulse: false },
-          { cat: 'DADOS & ETL', title: 'Power Query & BI', sub: 'Modelagem, KPIs & SQL', color: '#F59E0B', pulse: true },
+          { cat: 'DADOS & ETL', title: 'Excel & Power Query', sub: 'ETL, KPIs & SQL', color: '#F59E0B', pulse: true },
           { cat: 'DESENVOLVIMENTO', title: 'Front-End & Nuvem', sub: 'Web, Git, Firebase & R2', color: '#38BDF8', pulse: true },
           { cat: 'PROCESSOS', title: 'Eng. de Processos', sub: 'Melhoria contínua · Actech', color: '#A78BFA', pulse: true }
         ]
