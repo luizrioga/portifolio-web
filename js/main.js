@@ -285,35 +285,37 @@
       accent: '#34D399',
       isDemo: false,
       period: '2026 · NASA SPACE APPS',
-      scope: 'Hackathon 48h · Ideação AgTech · Conceito',
-      roleShort: 'Ideação em equipe · Conceito & Pitch',
-      resultLabel: 'CONCEITO PROPOSTO //',
+      scope: 'Hackathon 48h · APIs Abertas · Web · FastAPI',
+      roleShort: 'Ideação em equipe · Front-end & Arquitetura',
+      resultLabel: 'CONCEITO & PROTÓTIPO 48H //',
+      repoUrl: 'https://github.com/batmit/Nasa-Space-Apps',
       before: 'Pequenos e médios produtores enfrentam fontes geográficas, climáticas e agronômicas dispersas e difíceis de cruzar na prática.',
-      after: 'Proposta conceitual desenhada em 48h com a equipe Bitmindop, reunindo em arquitetura única dados de OpenStreetMap, NASA POWER, Embrapa, síntese por IA e conceito de sensor de solo.',
+      after: 'Arquitetura e protótipo conceitual desenhados em 48h unindo front-end web (HTML/CSS/JS), back-end Python/FastAPI (equipe) e as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
       metric: null,
-      cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop — ideação e arquitetura conceitual de proposta AgTech.',
-      cardResult: 'Conceito estruturado e defendido em pitch durante 48 horas no NASA Space Apps Challenge, combinando fontes abertas, IA e proposta de sensor local.',
+      cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop — ideação e protótipo conceitual AgTech.',
+      cardResult: 'Proposta técnica estruturada em 48 horas no NASA Space Apps Challenge com front-end HTML/CSS/JS, back-end em Python + FastAPI (conduzido por outros integrantes do grupo) e integração das APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
       highlights: [
-        { k: 'FORMATO', v: 'Hackathon Global · 48h' },
-        { k: 'ESCOPO', v: 'Ideação & Arquitetura Conceitual' },
-        { k: 'PROPOSTA', v: 'Dados Abertos · IA · Sensor Solo' }
+        { k: 'APIS UTILIZADAS', v: 'Gemini · Embrapa · NASA POWER · OSM' },
+        { k: 'FRONT-END', v: 'HTML · CSS · JavaScript' },
+        { k: 'BACK-END (EQUIPE)', v: 'Python · FastAPI' }
       ],
       name: 'AGROBIT · NASA Space Apps',
       shortTag: 'Hackathon · 48h',
-      category: 'Maratona Global / Ideação / Conceito AgTech',
-      summary: 'Participação de 48 horas no NASA Space Apps Challenge com a equipe Bitmindop — ideação, desenho da arquitetura conceitual e pitch de uma proposta AgTech unindo dados abertos, IA e sensor de solo.',
+      category: 'Maratona Global / Ideação / Arquitetura & APIs',
+      summary: 'Participação de 48 horas no NASA Space Apps Challenge com a equipe Bitmindop — ideação e protótipo conceitual AgTech reunindo front-end em HTML/CSS/JS, back-end em Python + FastAPI (desenvolvido por outros integrantes da equipe) e as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
       problem: 'No desafio do hackathon, partimos da dificuldade de pequenos produtores em cruzar dados geográficos, meteorológicos e agronômicos dispersos em plataformas diferentes.',
-      built: 'Em 48 horas com a equipe Bitmindop, estruturei o problema, desenhei a arquitetura conceitual da proposta (fontes abertas + síntese assistida por IA + conceito de sensor local) e apoiei a construção do pitch final.',
-      role: 'Ideação colaborativa, desenho da arquitetura conceitual de fontes abertas + IA e defesa técnica da proposta no pitch.',
-      stack: ['Ideação 48h', 'Arquitetura Conceitual', 'NASA Space Apps', 'Dados Abertos', 'IA Aplicada', 'Conceito IoT'],
+      built: 'Durante as 48 horas com a equipe Bitmindop, atuei na concepção da ideia, no desenho da arquitetura e no front-end em HTML, CSS e JavaScript, enquanto outros integrantes do grupo desenvolveram o back-end em Python com FastAPI conectando as APIs OpenStreetMap, NASA POWER, Embrapa e Gemini.',
+      role: 'Ideação colaborativa, arquitetura de integração das APIs, apoio ao front-end (HTML/CSS/JS) e pitch — com back-end em Python + FastAPI desenvolvido por outros membros da equipe.',
+      stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
       deliverables: [
-        'Concepção e pitch da proposta AGROBIT em maratona de 48 horas (equipe Bitmindop)',
-        'Mapeamento conceitual das fontes OpenStreetMap, NASA POWER e Embrapa',
-        'Proposta de síntese assistida por IA somada ao conceito de sensor de solo local'
+        'Concepção, arquitetura técnica e pitch da proposta AGROBIT em 48 horas (equipe Bitmindop)',
+        'Front-end em HTML, CSS e JavaScript conectado ao back-end em Python + FastAPI (equipe)',
+        'Uso das APIs OpenStreetMap, NASA POWER, Embrapa e Gemini API no fluxo da solução',
+        'Código da maratona publicado em repositório aberto no GitHub'
       ],
       learnings: [
         'Em maratonas de 48 horas, clareza de problema e viabilidade da arquitetura pesam mais do que tentar abraçar escopo inviável.',
-        'Trabalhar sob prazo curto em equipe acelera tomada de decisão, comunicação técnica e defesa de pitch.'
+        'Dividir responsabilidades entre front-end, back-end (Python/FastAPI) e integração de APIs sob prazo curto acelera decisões técnicas e defesa de pitch.'
       ]
     }
   };
@@ -3569,9 +3571,9 @@
     ], 'ETL');
   }
 
-  // AGROBIT (ARQUITETURA CONCEITUAL 3D · HACKATHON 48H + FOTO DA EQUIPE NO RODAPÉ)
+  // AGROBIT (ARQUITETURA TÉCNICA 3D · HACKATHON 48H + FOTO DA EQUIPE NO RODAPÉ)
   function buildAgrobitInteractiveHTML(project) {
-    return buildIsometricWidgetHTML('agrobit', 'ARQUITETURA CONCEITUAL · HACKATHON 48H', 'Proposta desenhada em equipe · Dados Abertos + IA + IoT', project);
+    return buildIsometricWidgetHTML('agrobit', 'ARQUITETURA DO PROJETO · HACKATHON 48H', 'HTML/CSS/JS + Python/FastAPI (equipe) + 4 APIs', project);
   }
 
   function buildAgrobitTeamPhotoHTML() {
@@ -3586,8 +3588,8 @@
             <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop durante o NASA Space Apps Challenge" style="object-position: 50% 62%;" class="editorial-photo-img w-full h-full object-cover" />
           </div>
           <div class="px-4 py-2.5 bg-carbon border-t hairline-dark font-mono text-[10px] text-muted flex justify-between">
-            <span class="text-ink">EQUIPE BITMINDOP · CONCEITO AGROBIT</span>
-            <span class="text-limeTech">NASA SPACE APPS · 2026</span>
+            <span class="text-ink">EQUIPE BITMINDOP · AGROBIT</span>
+            <span class="text-limeTech">OSM · NASA POWER · EMBRAPA · GEMINI</span>
           </div>
         </div>
       </div>
@@ -3596,13 +3598,13 @@
 
   function bindAgrobitInteractive() {
     bindIsometricWidget('agrobit', [
-      { code: '01', name: 'OpenStreetMap', tech: 'Fonte Proposta', desc: 'Ideia de seleção da área no mapa para extração automática de latitude e longitude do terreno.', io: 'Seleção no mapa → Lat / Lon' },
-      { code: '02', name: 'NASA POWER', tech: 'Dados Climáticos', desc: 'Proposta de cruzamento com séries meteorológicas históricas e radiação solar abertas.', io: 'Lat/Lon → Clima e radiação' },
-      { code: '03', name: 'Embrapa', tech: 'Base Agronômica', desc: 'Conceito de consulta a parâmetros agrícolas regionais para contextualizar o solo.', io: 'Região → Referência técnica' },
-      { code: '04', name: 'Síntese por IA', tech: 'Camada Conceitual', desc: 'Proposta de camada de IA para traduzir dados técnicos em recomendações legíveis ao produtor.', io: 'Multi-fontes → Leitura simples' },
-      { code: '05', name: 'Sensor de Solo', tech: 'Conceito IoT', desc: 'Ideia de nó local de medição em campo para calibrar os dados de satélite.', io: 'Conceito de telemetria local' },
-      { code: '06', name: 'Pitch & Defesa', tech: 'Maratona 48h', desc: 'Consolidação da arquitetura conceitual e apresentação da proposta pela equipe Bitmindop.', io: 'Ideação validada em 48 horas' }
-    ], 'PROPOSTA');
+      { code: '01', name: 'Front-End Web', tech: 'HTML · CSS · JS', desc: 'Interface web construída em HTML, CSS e JavaScript para seleção da área e leitura da síntese.', io: 'Usuário → Mapa & consulta' },
+      { code: '02', name: 'API OpenStreetMap', tech: 'Geoespacial', desc: 'Marcação da área no mapa com extração automática de latitude e longitude do terreno.', io: 'Seleção no mapa → Lat / Lon' },
+      { code: '03', name: 'API NASA POWER', tech: 'Clima & Radiação', desc: 'Consulta a séries meteorológicas históricas e radiação solar a partir das coordenadas.', io: 'Lat/Lon → Dados climáticos' },
+      { code: '04', name: 'API da Embrapa', tech: 'Base Agronômica', desc: 'Cruzamento com referências agrícolas regionais para contextualizar o cenário produtivo.', io: 'Região → Parâmetros técnicos' },
+      { code: '05', name: 'Python & FastAPI', tech: 'Back-End · Equipe', desc: 'Camada de back-end em Python com FastAPI desenvolvida por outros membros do grupo para orquestrar as chamadas.', io: 'Requisições → APIs integradas' },
+      { code: '06', name: 'Gemini API', tech: 'Síntese IA', desc: 'Consolidação dos dados das APIs em texto técnico acessível para apoio à decisão.', io: 'Multi-fontes → Síntese clara' }
+    ], 'CAMADA');
   }
 
   let isStandaloneModal = false;
@@ -3658,6 +3660,15 @@
       .join('');
     const modalMetricChip = p.metric
       ? `<div class="mt-2 inline-flex items-center px-2.5 py-1 rounded-md bg-carbon/85 border hairline-dark font-mono text-[10px] font-semibold" style="color:${accent};">${p.metric}</div>`
+      : '';
+    const repoLinkHTML = p.repoUrl
+      ? `<a href="${p.repoUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-carbon border hover:bg-white/[0.04] font-mono text-[10.5px] font-semibold uppercase tracking-wider transition-colors shrink-0" style="border-color:color-mix(in srgb, ${accent} 55%, transparent); color:${accent};">
+          <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span>Repositório GitHub</span>
+          <span aria-hidden="true">↗</span>
+        </a>`
       : '';
 
     const footerNavHTML = isStandalone
@@ -3719,9 +3730,12 @@
           ${modalMetricChip}
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 pt-1">
-          <span class="font-mono text-[9.5px] uppercase tracking-widest text-muted mr-1">${isStandalone ? 'TEMAS:' : 'TECNOLOGIAS:'}</span>
-          ${p.stack.map((tech) => `<span class="px-2.5 py-1 rounded-md bg-carbon border hairline-dark font-mono text-[10.5px] text-ink/90">${tech}</span>`).join('')}
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-mono text-[9.5px] uppercase tracking-widest text-muted mr-1">TECNOLOGIAS:</span>
+            ${p.stack.map((tech) => `<span class="px-2.5 py-1 rounded-md bg-carbon border hairline-dark font-mono text-[10.5px] text-ink/90">${tech}</span>`).join('')}
+          </div>
+          ${repoLinkHTML}
         </div>
       </div>
 
