@@ -161,37 +161,37 @@
       accent: '#C6F135',
       isDemo: false,
       period: '2023 · IFMG / RIW',
-      scope: 'Hardware Assistivo · Baixo Custo',
+      scope: 'Hardware Assistivo · Baixo Custo · Offline',
       roleShort: 'Líder Técnico · Bitmind',
       resultLabel: 'ENTREGA //',
-      before: 'Protótipo inicial Bit I com processamento dedicado em Arduino Uno e shield em fenolite, mas ainda dependente de alimentação externa.',
-      after: 'Protótipo Bit II portátil e autônomo, com duas baterias, carregamento embarcado e cabos reforçados — apresentado na final da V Olimpíada de Inovação do IFMG.',
-      metric: null,
-      cardSummary: 'Óculos com sensores, caixa de processamento e pulseiras vibratórias para locomoção urbana assistiva.',
-      cardResult: 'Duas gerações funcionais de dispositivo vestível assistivo de baixo custo, apresentadas na V Olimpíada de Inovação do IFMG e na RIW 2023.',
+      before: 'Bit I em Arduino Uno com shield em fenolite, funcional em bancada, mas ainda preso a alimentação externa.',
+      after: 'Bit II portátil e 100% offline em Arduino Nano, com duas baterias, recarga embarcada e cabos reforçados, validado na final da V Olimpíada do IFMG e na RIW 2023.',
+      metric: 'Orçamento ~4× menor · Operação offline',
+      cardSummary: 'Óculos ultrassônicos, caixa offline em Arduino e pulseiras de vibração progressiva para locomoção assistiva de baixo custo.',
+      cardResult: 'Duas gerações funcionais de hardware assistivo offline (Bit I e Bit II), desenvolvidas com o menor orçamento da V Olimpíada de Inovação do IFMG (cerca de 4 vezes menor que a segunda equipe mais econômica) e apresentadas na Rio Innovation Week 2023.',
       highlights: [
-        { k: 'EVOLUÇÃO', v: 'Bit I → Bit II' },
-        { k: 'EXPOSIÇÃO', v: 'Final da V Olimpíada de Inovação do IFMG · RIW 2023' },
-        { k: 'CARGA HORÁRIA', v: '240h · Olimpíada IFMG' }
+        { k: 'EVOLUÇÃO', v: 'Bit I (Uno) → Bit II (Nano)' },
+        { k: 'ORÇAMENTO', v: 'Menor custo da Olimpíada (~4× menor)' },
+        { k: 'EXPOSIÇÃO', v: 'Finalista V Olimpíada IFMG · RIW 2023' }
       ],
       name: 'Projeto Íris · Bitmind',
       shortTag: 'Hardware Assistivo',
       category: 'Hardware / Tecnologia Assistiva / Embarcados',
-      summary: 'Dispositivo vestível de baixo custo para auxiliar pessoas com deficiência visual na locomoção urbana com feedback tátil.',
-      problem: 'Obstáculos acima da linha da cintura e mudanças de ambiente exigem alertas táteis discretos e imediatos para apoio à mobilidade urbana.',
-      built: 'Coordenei tecnicamente, junto à equipe Bitmind, o desenvolvimento do hardware embarcado e do firmware em Arduino — integrando sensores nos óculos, caixa de processamento dedicada (evoluída do Bit I para o Bit II portátil com duas baterias e carregamento embarcado) e pulseiras vibratórias.',
-      role: 'Líder técnico da equipe Bitmind — coordenação técnica do hardware e firmware embarcado, além da apresentação para interessados e avaliadores.',
-      stack: ['Hardware', 'Arduino / Embarcados', 'Ultrassônico', 'Feedback Háptico'],
+      summary: 'Dispositivo vestível assistivo de baixo custo criado com a equipe Bitmind para ampliar a autonomia e a segurança de pessoas com deficiência visual. Inspirado na ecolocalização, combina óculos com sensores ultrassônicos, caixa de processamento offline e pulseiras de vibração direcional.',
+      problem: 'Mais de 250 milhões de pessoas convivem com deficiência visual no mundo. Alternativas como o cão-guia têm custo inacessível para a maioria, enquanto a bengala sozinha não cobre obstáculos acima da linha da cintura, reduzindo a autonomia na locomoção diária.',
+      built: 'Como líder técnico da equipe Bitmind, coordenei o desenvolvimento do hardware embarcado e do firmware em Arduino. Integrei os sensores ultrassônicos, a unidade dedicada com alimentação regulada e o acionamento direcional das pulseiras vibratórias, além de conduzir demonstrações técnicas para avaliadores e visitantes.',
+      role: 'Líder técnico da equipe Bitmind, responsável pela arquitetura do hardware, firmware embarcado, evolução Bit I → Bit II e apresentações técnicas.',
+      stack: ['Hardware', 'Arduino (Uno / Nano)', 'Ultrassônico', 'Feedback Háptico'],
       deliverables: [
-        'Protótipo Bit I (REV.01): Arduino Uno + shield personalizado em fenolite com processamento dedicado',
-        'Protótipo Bit II (REV.02): alimentação autônoma com 2 baterias, carregamento embarcado, cabos reforçados e maior portabilidade',
-        'Pitch e apresentação na final da V Olimpíada de Inovação do IFMG',
-        'Apresentação na Rio Innovation Week 2023 (estande e pitch)'
+        'Protótipo Bit I (REV.01): Arduino Uno com shield customizado em fenolite para validação funcional em bancada',
+        'Protótipo Bit II (REV.02): unidade portátil e offline em Arduino Nano com duas baterias, carregamento embarcado e pulseiras direcionais',
+        'Menor orçamento de prototipagem da V Olimpíada de Inovação do IFMG (240h), cerca de 4 vezes abaixo da segunda equipe mais econômica',
+        'Exposição ao vivo no estande do IFMG e pitch na Rio Innovation Week 2023, somados à concepção do aplicativo acessível e do selo para comércios'
       ],
       learnings: [
-        'Comunicação clara e empatia com quem usa pesam tanto quanto a eletrônica do protótipo.',
-        'Evoluir do Bit I ao Bit II trouxe lições concretas de ergonomia, alimentação e portabilidade.',
-        'Demonstrar o hardware ao vivo na RIW acelerou melhorias práticas de produto.'
+        'Simplicidade e baixo custo não são limitações: projetar sem excessos permitiu fazer muito com pouco e manter o dispositivo acessível.',
+        'Levar o hardware da bancada (Bit I) para a autonomia portátil com baterias (Bit II) trouxe aprendizados reais de ergonomia, energia e robustez mecânica.',
+        'Demonstrar o dispositivo ao vivo na Rio Innovation Week mostrou que explicar o valor humano do projeto pesa tanto quanto a engenharia interna.'
       ]
     },
     {
@@ -1541,7 +1541,7 @@
               </div>
             </div>
             <div data-deck-iris-caption class="px-3.5 py-2.5 rounded-xl bg-carbon border hairline-dark font-mono text-[10.5px] text-ink/85 flex items-center justify-between gap-2">
-              <span>REV.02 · Autônomo com 2 baterias, carregamento embarcado e cabos reforçados</span>
+              <span>REV.02 · Portátil e offline com Arduino Nano, 2 baterias e recarga embarcada</span>
               <span class="text-limeTech shrink-0">V OLIMPÍADA IFMG</span>
             </div>
           </div>`;
@@ -1638,7 +1638,7 @@
             if (cap) {
               cap.innerHTML = key === 'bit1'
                 ? '<span>REV.01 · Processamento dedicado em Arduino Uno + shield em fenolite com alimentação externa</span><span class="text-limeTech shrink-0">IFMG OP</span>'
-                : '<span>REV.02 · Autônomo com 2 baterias, carregamento embarcado e cabos reforçados</span><span class="text-limeTech shrink-0">V OLIMPÍADA IFMG</span>';
+                : '<span>REV.02 · Portátil e offline com Arduino Nano, 2 baterias e recarga embarcada</span><span class="text-limeTech shrink-0">V OLIMPÍADA IFMG</span>';
             }
             btns.forEach((b) => {
               const on = b.getAttribute('data-deck-bit') === key;
@@ -3405,10 +3405,11 @@
               </div>
 
               <div class="p-4 rounded-xl bg-carbon border hairline-dark space-y-2.5 flex-1">
-                <div class="font-mono text-[10px] uppercase tracking-widest text-limeTech">EVOLUÇÃO BIT I → BIT II</div>
-                <ul class="space-y-2.5 text-xs text-ink/85 leading-relaxed">
-                  <li><strong class="text-ink">Bit I (REV.01):</strong> Arduino Uno com shield personalizado em fenolite e processamento dedicado, dependendo de alimentação externa para operar.</li>
-                  <li><strong class="text-ink">Bit II (REV.02 · Autônomo):</strong> operação totalmente portátil com duas baterias e circuito de carregamento embarcado, além de maior rigidez nos cabos contra estresses mecânicos e estrutura mais compacta para uso diário.</li>
+                <div class="font-mono text-[10px] uppercase tracking-widest text-limeTech">EVOLUÇÃO BIT I → BIT II &amp; VISÃO</div>
+                <ul class="space-y-2 text-xs text-ink/85 leading-relaxed">
+                  <li><strong class="text-ink">Bit I (REV.01):</strong> Arduino Uno com shield personalizado em fenolite para validar a leitura ultrassônica e a lógica de vibração, ainda dependente de alimentação externa.</li>
+                  <li><strong class="text-ink">Bit II (REV.02 · Offline):</strong> versão portátil com Arduino Nano, duas baterias, carregamento embarcado e cabos reforçados, operando de forma independente por horas.</li>
+                  <li><strong class="text-ink">Visão no pitch:</strong> sob o lema “A simplicidade é o nosso diferencial”, a proposta projetou também um app opcional com descrição de ambientes por IA, navegação indoor em lojas e o selo de estabelecimento acessível.</li>
                 </ul>
               </div>
             </div>
@@ -3464,10 +3465,10 @@
     }
 
     bindIsometricWidget('iris-arch', [
-      { code: '01', name: 'Óculos & Sensores', tech: 'Detecção Frontal', desc: 'Sensores embarcados nos óculos captam obstáculos acima da linha da cintura em tempo real.', io: 'Ambiente urbano → Distância medida' },
-      { code: '02', name: 'Unidade Bit I / II', tech: 'Hardware & Portabilidade', desc: 'Unidade de processamento embarcado com alimentação regulada e estrutura portátil.', io: 'Sinais dos sensores → Controle estável' },
-      { code: '03', name: 'Lógica Embarcada', tech: 'Firmware / Arduino', desc: 'Interpretação das faixas de proximidade e acionamento proporcional sem obstruir a audição.', io: 'Leituras contínuas → Pulso direcional' },
-      { code: '04', name: 'Pulseiras Hápticas', tech: 'Feedback Tátil', desc: 'Comunicação tátil intuitiva via vibração nas pulseiras para alertar sobre obstáculos.', io: 'Alerta tátil imediato para o usuário' }
+      { code: '01', name: 'Óculos Ultrassônicos', tech: 'Ecolocalização', desc: 'Sensores acoplados aos óculos emitem ondas ultrassônicas para detectar obstáculos à frente e nas laterais, medindo a distância em tempo real.', io: 'Ambiente → Distância medida' },
+      { code: '02', name: 'Caixa Bit I / Bit II', tech: 'Arduino Uno → Nano', desc: 'Unidade dedicada que evoluiu para formato portátil com Arduino Nano, duas baterias e operação 100% independente e offline.', io: 'Sensores → Processamento offline' },
+      { code: '03', name: 'Lógica Progressiva', tech: 'Firmware Embarcado', desc: 'Converte as leituras em pulsos proporcionais à distância (como sensores de ré automotivos), mantendo livre a audição do usuário.', io: 'Proximidade → Frequência tátil' },
+      { code: '04', name: 'Pulseiras Direcionais', tech: 'Feedback Háptico', desc: 'Vibração espaçada para objetos distantes e mais rápida ao aproximar (direita, esquerda ou ambas sincronizadas para obstáculos à frente).', io: 'Alerta direcional imediato' }
     ], 'MÓDULO');
   }
 
