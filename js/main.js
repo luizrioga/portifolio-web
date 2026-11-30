@@ -165,10 +165,10 @@
       roleShort: 'Líder Técnico · Bitmind',
       resultLabel: 'ENTREGA //',
       before: 'Bit I em Arduino Uno com shield em fenolite, funcional em bancada, mas ainda preso a alimentação externa.',
-      after: 'Bit II portátil e 100% offline em Arduino Nano, com duas baterias, recarga embarcada e cabos reforçados, validado na final da V Olimpíada do IFMG e na RIW 2023.',
+      after: 'Bit II portátil e 100% offline em Arduino Nano, com duas baterias, recarga embarcada e cabos reforçados, apresentado na final da V Olimpíada de Inovação do IFMG.',
       metric: 'Orçamento ~4× menor · Operação offline',
       cardSummary: 'Óculos ultrassônicos, caixa offline em Arduino e pulseiras de vibração progressiva para locomoção assistiva de baixo custo.',
-      cardResult: 'Duas gerações funcionais de hardware assistivo offline (Bit I e Bit II), desenvolvidas com o menor orçamento da V Olimpíada de Inovação do IFMG (cerca de 4 vezes menor que a segunda equipe mais econômica) e apresentadas na Rio Innovation Week 2023.',
+      cardResult: 'Duas gerações funcionais de hardware assistivo (Bit I apresentado na Rio Innovation Week 2023 e Bit II portátil offline levado à final da V Olimpíada de Inovação do IFMG), com orçamento cerca de 4 vezes menor que a segunda equipe mais econômica.',
       highlights: [
         { k: 'EVOLUÇÃO', v: 'Bit I (Uno) → Bit II (Nano)' },
         { k: 'ORÇAMENTO', v: 'Menor custo da Olimpíada (~4× menor)' },
@@ -184,9 +184,9 @@
       stack: ['Hardware', 'Arduino (Uno / Nano)', 'Ultrassônico', 'Feedback Háptico'],
       deliverables: [
         'Protótipo Bit I (REV.01): Arduino Uno com shield customizado em fenolite para validação funcional em bancada',
-        'Protótipo Bit II (REV.02): unidade portátil e offline em Arduino Nano com duas baterias, carregamento embarcado e pulseiras direcionais',
+        'Protótipo Bit II (REV.02): unidade portátil e offline em Arduino Nano com duas baterias, carregamento embarcado e pulseiras direcionais para a final da V Olimpíada de Inovação do IFMG',
         'Menor orçamento de prototipagem da V Olimpíada de Inovação do IFMG (240h), cerca de 4 vezes abaixo da segunda equipe mais econômica',
-        'Exposição ao vivo no estande do IFMG e pitch na Rio Innovation Week 2023, somados à concepção do aplicativo acessível e do selo para comércios'
+        'Exposição ao vivo no estande do IFMG e pitch na Rio Innovation Week 2023'
       ],
       learnings: [
         'Simplicidade e baixo custo não são limitações: projetar sem excessos permitiu fazer muito com pouco e manter o dispositivo acessível.',
@@ -3405,11 +3405,10 @@
               </div>
 
               <div class="p-4 rounded-xl bg-carbon border hairline-dark space-y-2.5 flex-1">
-                <div class="font-mono text-[10px] uppercase tracking-widest text-limeTech">EVOLUÇÃO BIT I → BIT II &amp; VISÃO</div>
-                <ul class="space-y-2 text-xs text-ink/85 leading-relaxed">
-                  <li><strong class="text-ink">Bit I (REV.01):</strong> Arduino Uno com shield personalizado em fenolite para validar a leitura ultrassônica e a lógica de vibração, ainda dependente de alimentação externa.</li>
-                  <li><strong class="text-ink">Bit II (REV.02 · Offline):</strong> versão portátil com Arduino Nano, duas baterias, carregamento embarcado e cabos reforçados, operando de forma independente por horas.</li>
-                  <li><strong class="text-ink">Visão no pitch:</strong> sob o lema “A simplicidade é o nosso diferencial”, a proposta projetou também um app opcional com descrição de ambientes por IA, navegação indoor em lojas e o selo de estabelecimento acessível.</li>
+                <div class="font-mono text-[10px] uppercase tracking-widest text-limeTech">EVOLUÇÃO BIT I → BIT II</div>
+                <ul class="space-y-2.5 text-xs text-ink/85 leading-relaxed">
+                  <li><strong class="text-ink">Bit I (REV.01):</strong> Arduino Uno com shield personalizado em fenolite para validar a leitura ultrassônica e a lógica de vibração, ainda dependente de alimentação externa, exposto na Rio Innovation Week 2023.</li>
+                  <li><strong class="text-ink">Bit II (REV.02 · Offline):</strong> versão portátil com Arduino Nano, duas baterias, carregamento embarcado e cabos reforçados, operando de forma independente por horas e apresentada na final da V Olimpíada de Inovação do IFMG.</li>
                 </ul>
               </div>
             </div>
