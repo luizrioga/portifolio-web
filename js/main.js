@@ -1,1038 +1,4 @@
-(() => {
-  'use strict';
-
-  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const isFinePointer = window.matchMedia('(pointer: fine)').matches;
-  const canHover = window.matchMedia('(hover: hover)').matches;
-
-  /* ==========================================================================
-     0. MOTION CORE — SHARED UTILITIES (EASING, LOOPS, VIEWPORT GATING, THREE)
-     ========================================================================== */
-  const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const smoothstep = (e0, e1, x) => {
-    const t = clamp((x - e0) / (e1 - e0), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
-  const isLowSpec = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 8) <= 4;
-  const capDPR = (max = 2) => Math.min(window.devicePixelRatio || 1, isLowSpec ? Math.min(max, 1.25) : Math.min(max, 1.75));
-  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-
-  // Shared scroll telemetry: smoothed velocity in px/ms (decays to 0 when idle)
-  const ScrollState = { y: window.scrollY || 0, v: 0, t: performance.now() };
-  window.addEventListener('scroll', () => {
-    const now = performance.now();
-    const y = window.scrollY || 0;
-    const dt = Math.max(1, now - ScrollState.t);
-    ScrollState.v = ScrollState.v * 0.55 + ((y - ScrollState.y) / dt) * 0.45;
-    ScrollState.y = y;
-    ScrollState.t = now;
-  }, { passive: true });
-  function readScrollVelocity() {
-    return performance.now() - ScrollState.t > 140 ? 0 : ScrollState.v;
-  }
-
-  // rAF loop controller with clamped delta-time (ms). frame(dt, t) may call stop().
-  function createLoop(frame) {
-    let raf = null;
-    let last = 0;
-    let running = false;
-    function tick(t) {
-      const dt = last ? Math.min(64, t - last) : 16.7;
-      last = t;
-      raf = requestAnimationFrame(tick);
-      frame(dt, t);
-    }
-    return {
-      start() {
-        if (running) return;
-        running = true;
-        last = 0;
-        raf = requestAnimationFrame(tick);
-      },
-      stop() {
-        running = false;
-        if (raf) cancelAnimationFrame(raf);
-        raf = null;
-      },
-      get running() { return running; }
-    };
-  }
-
-  // Global modal pause & background lock — freezes background 3D loops, blurs & locks background via inert
-  let isAnyModalOpen = false;
-  const modalPauseListeners = new Set();
-  function setBackgroundPaused(paused) {
-    if (isAnyModalOpen === paused) return;
-    isAnyModalOpen = paused;
-    document.documentElement.classList.toggle('is-modal-open', paused);
-    document.body.classList.toggle('is-modal-open', paused);
-    ['main-content', 'top-bar', 'telemetry-rail'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.inert = paused;
-    });
-    modalPauseListeners.forEach((fn) => { try { fn(); } catch {} });
-  }
-
-  // Viewport + tab + modal visibility gate. Returns a disposer.
-  function bindVisibility(el, onChange, rootMargin = '0px') {
-    let inView = false;
-    const emit = () => onChange(inView && !document.hidden && !isAnyModalOpen);
-    const io = new IntersectionObserver((entries) => {
-      inView = entries[entries.length - 1].isIntersecting;
-      emit();
-    }, { rootMargin, threshold: 0 });
-    io.observe(el);
-    document.addEventListener('visibilitychange', emit);
-    modalPauseListeners.add(emit);
-    return () => {
-      io.disconnect();
-      document.removeEventListener('visibilitychange', emit);
-      modalPauseListeners.delete(emit);
-    };
-  }
-
-  // WebGL capability probe (throwaway context, released immediately)
-  const webglSupported = (() => {
-    try {
-      const c = document.createElement('canvas');
-      const gl = c.getContext('webgl2') || c.getContext('webgl');
-      if (!gl) return false;
-      const lose = gl.getExtension('WEBGL_lose_context');
-      if (lose) lose.loseContext();
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-
-  // Lazy Three.js (native dynamic ES module import — CSP-safe, zero eval)
-  const dynImport = (u) => import(u);
-  const THREE_CDN = [
-    'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js',
-    'https://unpkg.com/three@0.160.0/build/three.module.min.js',
-    'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'
-  ];
-  let threePromise = null;
-  function loadThree() {
-    if (threePromise) return threePromise;
-    threePromise = (async () => {
-      if (!dynImport || !webglSupported) throw new Error('WebGL/ESM unavailable');
-      for (const url of THREE_CDN) {
-        try {
-          const mod = await dynImport(url);
-          if (mod && mod.WebGLRenderer) return mod;
-        } catch { /* try next mirror */ }
-      }
-      throw new Error('Three.js CDN unreachable');
-    })();
-    return threePromise;
-  }
-
-  // Swap a canvas for a pristine clone (a canvas that already owns a WebGL context can't give 2D)
-  function freshCanvas(canvas) {
-    const fresh = canvas.cloneNode(false);
-    canvas.replaceWith(fresh);
-    return fresh;
-  }
-
-  /* ==========================================================================
-     1. HARDWARE SPECIMEN METADATA (CLEAN HIGH-RES STUDIO PHOTOS)
-     ========================================================================== */
-  const HARDWARE_SPECS = {
-    bit1: {
-      src: 'assets/bit-1.jpg?v=20261124a',
-      alt: 'Protótipo Bit I do Projeto Íris com Arduino Uno e shield customizado em fenolite'
-    },
-    bit2: {
-      src: 'assets/bit-2.jpg?v=20261124a',
-      alt: 'Protótipo Bit II autônomo e portátil do Projeto Íris com duas baterias, sistema de carregamento e cabos reforçados'
-    }
-  };
-
-  /* ==========================================================================
-     2. CASES DOCUMENTADOS (FONTE ÚNICA DE VERDADE — 01 ÍRIS A 03 FRETEFY)
-     ========================================================================== */
-  const PROJECTS = [
-    {
-      id: 'iris',
-      index: '01',
-      accent: '#C6F135',
-      isDemo: false,
-      period: '2023 · IFMG / RIW',
-      scope: 'Hardware Assistivo · Baixo Custo · Offline',
-      roleShort: 'Líder Técnico · Bitmind',
-      resultLabel: 'ENTREGA //',
-      before: 'Bit I em Arduino Uno com shield em fenolite, funcional em bancada, mas ainda preso a alimentação externa.',
-      after: 'Bit II portátil e 100% offline em Arduino Nano, com duas baterias, recarga embarcada e cabos reforçados, apresentado na final da V Olimpíada de Inovação do IFMG.',
-      metric: 'Orçamento ~4× menor · Operação offline',
-      cardSummary: 'Óculos ultrassônicos, caixa offline em Arduino e pulseiras de vibração progressiva para locomoção assistiva de baixo custo.',
-      cardResult: 'Duas gerações funcionais de hardware assistivo (Bit I apresentado na Rio Innovation Week 2023 e Bit II portátil offline levado à final da V Olimpíada de Inovação do IFMG), com orçamento cerca de 4 vezes menor que a segunda equipe mais econômica.',
-      highlights: [
-        { k: 'EVOLUÇÃO', v: 'Bit I (Uno) → Bit II (Nano)' },
-        { k: 'ORÇAMENTO', v: 'Menor custo da Olimpíada (~4× menor)' },
-        { k: 'EXPOSIÇÃO', v: 'Finalista V Olimpíada IFMG · RIW 2023' }
-      ],
-      name: 'Projeto Íris · Bitmind',
-      shortTag: 'Hardware Assistivo',
-      category: 'Hardware / Tecnologia Assistiva / Embarcados',
-      summary: 'Dispositivo vestível assistivo de baixo custo criado com a equipe Bitmind para ampliar a autonomia e a segurança de pessoas com deficiência visual. Inspirado na ecolocalização, combina óculos com sensores ultrassônicos, caixa de processamento offline e pulseiras de vibração direcional.',
-      problem: 'Mais de 250 milhões de pessoas convivem com deficiência visual no mundo. Alternativas como o cão-guia têm custo inacessível para a maioria, enquanto a bengala sozinha não cobre obstáculos acima da linha da cintura, reduzindo a autonomia na locomoção diária.',
-      built: 'Como líder técnico da equipe Bitmind, coordenei o desenvolvimento do hardware embarcado e do firmware em Arduino. Integrei os sensores ultrassônicos, a unidade dedicada com alimentação regulada e o acionamento direcional das pulseiras vibratórias, além de conduzir demonstrações técnicas para avaliadores e visitantes.',
-      role: 'Líder técnico da equipe Bitmind, responsável pela arquitetura do hardware, firmware embarcado, evolução Bit I → Bit II e apresentações técnicas.',
-      stack: ['Hardware', 'Arduino (Uno / Nano)', 'Ultrassônico', 'Feedback Háptico'],
-      deliverables: [
-        'Protótipo Bit I (REV.01): Arduino Uno com shield customizado em fenolite para validação funcional em bancada',
-        'Protótipo Bit II (REV.02): unidade portátil e offline em Arduino Nano com duas baterias, carregamento embarcado e pulseiras direcionais para a final da V Olimpíada de Inovação do IFMG',
-        'Menor orçamento de prototipagem da V Olimpíada de Inovação do IFMG (240h), cerca de 4 vezes abaixo da segunda equipe mais econômica',
-        'Exposição ao vivo no estande do IFMG e pitch na Rio Innovation Week 2023'
-      ],
-      learnings: [
-        'Simplicidade e baixo custo não são limitações: projetar sem excessos permitiu fazer muito com pouco e manter o dispositivo acessível.',
-        'Levar o hardware da bancada (Bit I) para a autonomia portátil com baterias (Bit II) trouxe aprendizados reais de ergonomia, energia e robustez mecânica.',
-        'Demonstrar o dispositivo ao vivo na Rio Innovation Week mostrou que explicar o valor humano do projeto pesa tanto quanto a engenharia interna.'
-      ]
-    },
-    {
-      id: 'bigbag',
-      index: '02',
-      accent: '#38BDF8',
-      isDemo: false,
-      period: '2026 · ACTECH',
-      scope: 'Web · Nuvem · IA · Automação',
-      roleShort: 'Processo, Web & Automação',
-      resultLabel: 'RESULTADO //',
-      before: 'Apontamentos fragmentados dificultavam a rastreabilidade de lotes, o controle de estoque, o backlog e o repasse de informações da triagem.',
-      after: 'Operação de triagem centralizada em ambiente web e nuvem, com distribuição semanal automatizada de estoque, backlog e chegadas aos interessados.',
-      metric: null,
-      cardSummary: 'Aplicação web, Firebase, Cloudflare R2 e Gemini API centralizando a rotina de triagem e relatórios semanais.',
-      cardResult: 'Centralizou a triagem em nuvem e automatizou o envio semanal de estoque, backlog e chegadas para os interessados.',
-      highlights: [
-        { k: 'ARQUITETURA', v: '06 Camadas Integradas' },
-        { k: 'NUVEM & IA', v: 'Firebase · R2 · Gemini API' },
-        { k: 'ORQUESTRAÇÃO', v: 'Apps Script + Power Automate' }
-      ],
-      name: 'Triagem de Big Bags · Ecossistema Digital',
-      shortTag: 'Web · Nuvem · IA',
-      category: 'Web / Nuvem / IA / Automação de Processos',
-      summary: 'Organização operacional em área e ecossistema digital na Actech conectando interface web, nuvem, IA e envio semanal.',
-      problem: 'Registros fragmentados limitavam a rastreabilidade de lotes, o controle de estoque e atrasavam o repasse de informações da triagem.',
-      built: 'Acompanhei a rotina diariamente em área, organizei o fluxo, escrevi o procedimento operacional, treinei o pessoal e construí aplicação web (HTML/CSS/JS) integrada a Firebase, Cloudflare R2, Gemini API, Google Apps Script e Power Automate.',
-      role: 'Acompanhamento diário em área, organização do fluxo, redação do procedimento operacional, treinamento da equipe, mobilização de recursos e desenvolvimento web, nuvem e automação de relatórios.',
-      stack: ['HTML / CSS / JS', 'Firebase', 'Cloudflare R2', 'Gemini API', 'Apps Script', 'Power Automate'],
-      deliverables: [
-        'Acompanhamento diário em área, organização do fluxo e estruturação da triagem',
-        'Elaboração do procedimento operacional, treinamento de pessoal e mobilização de recursos',
-        'Aplicação web para registros diários, controle de estoque, backlog e chegadas',
-        'Centralização em nuvem (Firebase + Cloudflare R2)',
-        'Relatórios assistidos por IA (Gemini API) e disparo semanal automatizado aos interessados'
-      ],
-      learnings: [
-        'Organizar o fluxo físico, treinar a equipe e documentar o procedimento antes de codificar evita digitalizar gargalos.',
-        'Serviços enxutos e especializados entregam robustez sem complexidade excessiva.',
-        'Fechar o ciclo com envio semanal automático garante visibilidade contínua para todos os interessados.'
-      ]
-    },
-    {
-      id: 'fretefy',
-      index: '03',
-      accent: '#F59E0B',
-      isDemo: false,
-      period: '2026 · ACTECH',
-      scope: 'ETL · Power Query · Excel',
-      roleShort: 'Modelagem ETL & 8 KPIs',
-      resultLabel: 'RESULTADO //',
-      before: 'Extrações brutas do Fretefy exigiam tratamento, atualizações e conferências manuais demoradas; 8 indicadores logísticos eram acompanhados apenas de forma empírica.',
-      after: 'Pipeline ETL reutilizável em Power Query consolidando o TPV mensal em menos de 5 minutos e estruturando 8 KPIs logísticos em painéis.',
-      metric: 'TPV mensal em < 5 min · 8 KPIs',
-      cardSummary: 'Pipeline ETL em Power Query gerando o TPV mensal em menos de 5 minutos e estruturando 8 KPIs logísticos.',
-      cardResult: 'Eliminou praticamente todo o processo manual, gerando o TPV mensal e 8 KPIs em menos de 5 minutos.',
-      highlights: [
-        { k: 'PIPELINE', v: 'Power Query ETL (4 Estágios)' },
-        { k: 'KPI CENTRAL', v: 'TPV mensal em < 5 min' },
-        { k: 'KPIS CALCULADOS', v: '08 Indicadores Logísticos' }
-      ],
-      name: 'Automação de Dados Fretefy',
-      shortTag: 'ETL & Indicadores',
-      category: 'Análise de Dados / ETL / Logística',
-      summary: 'Fluxo ETL em Excel e Power Query transformando extrações brutas do Fretefy em visões logísticas com 8 KPIs automatizados.',
-      problem: 'As extrações brutas do Fretefy exigiam tratamento, atualizações e conferências manuais demoradas, sem um caminho simples de automação — e vários KPIs logísticos eram acompanhados apenas na base empírica.',
-      built: 'Estruturei um pipeline ETL reutilizável em Excel e Power Query conectado a tabelas dinâmicas e dashboards para automatizar o fechamento do TPV mensal e consolidar 8 KPIs por histórico, dia da semana, turno, frota e capacidade.',
-      role: 'Modelagem ETL no Power Query, automação do cálculo de TPV e estruturação de 8 KPIs e visões analíticas.',
-      stack: ['Excel', 'Power Query', 'ETL', 'Tabelas Dinâmicas', '8 KPIs', 'Dashboards'],
-      deliverables: [
-        'Pipeline ETL reproduzível reduzindo tratamento, atualizações e conferências manuais',
-        'Fechamento do TPV mensal (Tempo de Permanência de Veículos) em menos de 5 minutos',
-        'Estruturação de 8 KPIs logísticos antes acompanhados apenas de forma empírica',
-        'Painéis por histórico, turno, dia da semana, tipo de veículo e capacidade'
-      ],
-      learnings: [
-        'A confiabilidade do indicador nasce na consistência da etapa de tratamento de dados.',
-        'Transformar percepções empíricas do pátio em 8 KPIs estruturados revela gargalos invisíveis em médias gerais.',
-        'Automatizar na ferramenta que a equipe já usa acelera o entendimento e a adoção na rotina.'
-      ]
-    }
-  ];
-
-  // Dossiês especiais fora da grade principal de projetos (ex.: maratonas/hackathons de ideação)
-  const EXTRA_CASES = {
-    agrobit: {
-      id: 'agrobit',
-      index: '48H',
-      isConcept: true,
-      badgeLabel: 'HACKATHON · 48H',
-      accent: '#34D399',
-      isDemo: false,
-      period: '2026 · NASA SPACE APPS',
-      scope: 'Hackathon 48h · APIs Abertas · Web · FastAPI',
-      roleShort: 'Ideação em equipe · Front-end & Solo',
-      resultLabel: 'CONCEITO & PROTÓTIPO 48H //',
-      repoUrl: 'https://github.com/batmit/Nasa-Space-Apps',
-      before: 'Informações fragmentadas entre portais técnicos e falta de dados precisos sobre o próprio terreno.',
-      after: 'Centralizar a consulta em uma única interface web, somada ao protótipo de coleta de solo em campo para gerar recomendações práticas sob medida.',
-      metric: null,
-      cardSummary: 'Participação de 48h no NASA Space Apps com a equipe Bitmindop em uma proposta AgTech com dados abertos e protótipo de solo.',
-      cardResult: 'Uma plataforma web centralizada onde o produtor informa dados do solo (ou usa o protótipo de coleta local para medições mais precisas), a cultura desejada, objetivos e restrições. Como retorno, recebe recomendações de manejo, rotação e consórcio de culturas, um índice estimado de sucesso e o histórico regional de chuvas, secas, temperatura e radiação solar.',
-      highlights: [
-        { k: 'APIS UTILIZADAS', v: 'Gemini · Embrapa · NASA POWER · OSM' },
-        { k: 'FRONT-END & SOLO', v: 'HTML · CSS · JS · Protótipo de Solo' },
-        { k: 'BACK-END (EQUIPE)', v: 'Python · FastAPI' }
-      ],
-      name: 'AGROBIT · NASA Space Apps',
-      shortTag: 'Hackathon · 48h',
-      category: 'Maratona Global / Ideação / Arquitetura & APIs',
-      summary: 'Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop, no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA”. Em 48 horas, estruturamos a ideia e o protótipo conceitual de uma ferramenta de apoio ao pequeno produtor.',
-      problem: 'Pequenos produtores lidam com dados geográficos, climáticos e agronômicos espalhados em fontes complexas. O cenário piora quando não existe uma análise recente do solo, o que dificulta planejar o plantio com segurança.',
-      built: 'Atuei na concepção da plataforma centralizada, no conceito do protótipo de coleta de solo e no front-end em HTML, CSS e JavaScript. Outros integrantes da equipe desenvolveram o back-end em Python com FastAPI responsável por conectar as quatro APIs.',
-      role: 'Ideação do produto, desenho do fluxo entre plataforma e protótipo de solo, apoio ao front-end e estruturação do pitch.',
-      stack: ['HTML / CSS / JS', 'Python & FastAPI (Equipe)', 'Git & GitHub', 'Conceito IoT (Solo)', 'Gemini API', 'API Embrapa', 'API NASA POWER', 'API OpenStreetMap'],
-      deliverables: [
-        'Desenho do fluxo completo da plataforma web centralizada e defesa no pitch final',
-        'Concepção do protótipo de medição local de solo para produtores sem laudo técnico',
-        'Integração do front-end (HTML/CSS/JS) ao back-end em Python e FastAPI desenvolvido pela equipe',
-        'Versionamento colaborativo em Git e GitHub com código aberto da maratona'
-      ],
-      learnings: [
-        'Unir dados de satélite a uma proposta de medição local do solo torna a recomendação muito mais útil para quem trabalha no campo sem laudo prévio.',
-        'Em 48 horas, dividir bem front-end, back-end, conceito de hardware e pitch vale mais do que tentar abraçar um escopo grande demais.'
-      ]
-    }
-  };
-
-  /* ==========================================================================
-     3. PRINCÍPIOS — 10 PENSADORES (CARROSSEL ORBITAL 3D RESTAURADO)
-     ========================================================================== */
-  const PRINCIPLES = [
-    {
-      index: '01',
-      discipline: 'FÍSICA',
-      theme: 'CURIOSIDADE',
-      accent: '#38BDF8',
-      quote: '“Eu não tenho talentos especiais, sou apenas apaixonadamente curioso.”',
-      author: 'Albert Einstein',
-      role: 'Físico Teórico · Relatividade',
-      note: 'Curiosidade prática desmonta a caixa preta — do gargalo no pátio à arquitetura de uma nova API.'
-    },
-    {
-      index: '02',
-      discipline: 'ESTOICISMO',
-      theme: 'AÇÃO',
-      accent: '#F59E0B',
-      quote: '“O impedimento à ação faz avançar a ação. O que está no caminho torna-se o caminho.”',
-      author: 'Marco Aurélio',
-      role: 'Filósofo Estoico · Meditações',
-      note: 'Restrições de bancada, dados brutos e limitações de campo definem o desenho real da solução.'
-    },
-    {
-      index: '03',
-      discipline: 'ENGENHARIA',
-      theme: 'EXPERIMENTAÇÃO',
-      accent: '#C6F135',
-      quote: '“No mínimo, estou comprometido a falhar de uma nova maneira.”',
-      author: 'Elon Musk',
-      role: 'Engenheiro-Chefe · SpaceX',
-      note: 'Do Bit I ao Bit II e da planilha manual ao fluxo em nuvem: iterar cedo elimina falhas estruturais.'
-    },
-    {
-      index: '04',
-      discipline: 'FÍSICA',
-      theme: 'COMPREENSÃO',
-      accent: '#38BDF8',
-      quote: '“O que eu não consigo criar, eu não compreendo.”',
-      author: 'Richard Feynman',
-      role: 'Físico · Eletrodinâmica Quântica',
-      note: 'Construir o circuito, o ETL e a aplicação força entendimento real — muito além da teoria no papel.'
-    },
-    {
-      index: '05',
-      discipline: 'ESTOICISMO',
-      theme: 'PREPARO',
-      accent: '#F59E0B',
-      quote: '“Sorte é o que acontece quando a preparação encontra a oportunidade.”',
-      author: 'Sêneca',
-      role: 'Filósofo Estoico · Cartas a Lucílio',
-      note: 'Formação técnica, cronoanálise disciplinada e base sólida transformam demandas em entregas concretas.'
-    },
-    {
-      index: '06',
-      discipline: 'ENGENHARIA',
-      theme: 'INFORMAÇÃO',
-      accent: '#C6F135',
-      quote: '“A informação é a resolução da incerteza.”',
-      author: 'Claude Shannon',
-      role: 'Engenheiro & Matemático · Teoria da Informação',
-      note: 'Modelar dados de expedição e estruturar KPIs substitui achismo operacional por decisão objetiva.'
-    },
-    {
-      index: '07',
-      discipline: 'MATEMÁTICA',
-      theme: 'RIGOR',
-      accent: '#A78BFA',
-      quote: '“Não é o conhecimento, mas o ato de aprender; não a posse, mas o ato de chegar lá, que concede a maior satisfação.”',
-      author: 'Carl Friedrich Gauss',
-      role: 'Matemático & Físico · Príncipe da Matemática',
-      note: 'Dominar uma nova ferramenta, do microcontrolador à nuvem, nasce do gosto pelo processo de investigação.'
-    },
-    {
-      index: '08',
-      discipline: 'ESTOICISMO',
-      theme: 'CONTROLE',
-      accent: '#F59E0B',
-      quote: '“Não são os eventos que perturbam as pessoas, mas os julgamentos que fazem sobre eles.”',
-      author: 'Epicteto',
-      role: 'Filósofo Estoico · Enquirídio',
-      note: 'Sob pressão em palco, fábrica ou prazo apertado, clareza analítica supera reação impulsiva.'
-    },
-    {
-      index: '09',
-      discipline: 'ENGENHARIA',
-      theme: 'VISÃO',
-      accent: '#C6F135',
-      quote: '“O presente é deles; o futuro, pelo qual realmente trabalhei, é meu.”',
-      author: 'Nikola Tesla',
-      role: 'Engenheiro Eletricista & Inventor',
-      note: 'Investir hoje em engenharia, automação e sistemas sólidos constrói base técnica de longo prazo.'
-    },
-    {
-      index: '10',
-      discipline: 'MATEMÁTICA',
-      theme: 'HORIZONTE',
-      accent: '#A78BFA',
-      quote: '“Só podemos ver um pouco do futuro, mas o suficiente para perceber que há muito a fazer.”',
-      author: 'Alan Turing',
-      role: 'Matemático & Pai da Computação',
-      note: 'Cada solução construída revela o próximo nível de automação, dados e integração possível.'
-    }
-  ];
-
-  /* ==========================================================================
-     4. FERRAMENTAS & STACK (100% PT-BR + TERMOS TÉCNICOS CONSAGRADOS)
-     ========================================================================== */
-  const TOOLBOX_DATA = [
-    {
-      id: 'data',
-      label: 'DADOS & ANÁLISE',
-      code: 'MOD.01',
-      tools: [
-        { name: 'Excel', tier: 'core', projects: ['fretefy'], context: 'Modelagem analítica, cálculos automatizados e painéis operacionais na rotina industrial.' },
-        { name: 'Power Query', tier: 'core', projects: ['fretefy'], context: 'Pipeline ETL reproduzível sobre bases logísticas do Fretefy.' },
-        { name: 'Análise de dados', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Leitura de padrões, gargalos operacionais e indicadores logísticos.' },
-        { name: 'ETL', tier: 'project', projects: ['fretefy'], context: 'Limpeza e modelagem de dados brutos em bases confiáveis.' },
-        { name: 'KPIs', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Estruturação de indicadores como TPV, estoque, backlog e eficiência.' },
-        { name: 'Dashboards', tier: 'project', projects: ['fretefy'], context: 'Visões interativas por turno, dia da semana e tipo de veículo.' }
-      ]
-    },
-    {
-      id: 'dev',
-      label: 'DESENVOLVIMENTO',
-      code: 'MOD.02',
-      tools: [
-        { name: 'HTML', tier: 'core', projects: ['bigbag'], context: 'Estrutura semântica para aplicações web operacionais.' },
-        { name: 'CSS', tier: 'core', projects: ['bigbag'], context: 'Interfaces responsivas orientadas à clareza de uso.' },
-        { name: 'JavaScript', tier: 'core', projects: ['bigbag'], context: 'Regras interativas, validações e consumo de APIs.' },
-        { name: 'Aplicações web', tier: 'core', projects: ['bigbag'], context: 'Interfaces web sob medida para centralizar rotinas reais.' },
-        { name: 'Git & VS Code', tier: 'core', projects: ['bigbag'], context: 'Versionamento e fluxo diário de desenvolvimento.' }
-      ]
-    },
-    {
-      id: 'cloud',
-      label: 'NUVEM & INFRA',
-      code: 'MOD.03',
-      tools: [
-        { name: 'Firebase', tier: 'core', projects: ['bigbag'], context: 'Centralização em nuvem dos registros da triagem de Big Bags.' },
-        { name: 'Cloudflare R2', tier: 'project', projects: ['bigbag'], context: 'Armazenamento de objetos integrado ao fluxo digital da operação.' }
-      ]
-    },
-    {
-      id: 'ai',
-      label: 'IA APLICADA',
-      code: 'MOD.04',
-      tools: [
-        { name: 'Gemini', tier: 'core', projects: ['bigbag'], context: 'Síntese assistida de relatórios executivos semanais na triagem de Big Bags.' },
-        { name: 'APIs de IA', tier: 'core', projects: ['bigbag'], context: 'Integração da Gemini API no fluxo automatizado de Big Bags.' },
-        { name: 'Prototipação com IA', tier: 'core', projects: ['bigbag'], context: 'Aceleração de protótipos e automações com revisão técnica humana.' },
-        { name: 'Engenharia de prompts', tier: 'project', projects: ['bigbag'], context: 'Instruções estruturadas para síntese técnica e consistência documental.' }
-      ]
-    },
-    {
-      id: 'automation',
-      label: 'AUTOMAÇÃO',
-      code: 'MOD.05',
-      tools: [
-        { name: 'Apps Script', tier: 'project', projects: ['bigbag'], context: 'Automação de processamento e ponte entre serviços.' },
-        { name: 'Power Automate', tier: 'project', projects: ['bigbag'], context: 'Orquestração e disparo semanal de relatórios.' },
-        { name: 'Automação de fluxos', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Redução de etapas manuais da coleta ao envio de informações.' }
-      ]
-    },
-    {
-      id: 'eng',
-      label: 'ENGENHARIA & HARDWARE',
-      code: 'MOD.06',
-      tools: [
-        { name: 'Automação industrial', tier: 'core', projects: ['iris', 'bigbag'], context: 'Formação técnica no IFMG e graduação em Eng. de Controle e Automação (UFOP).' },
-        { name: 'Arduino', tier: 'core', projects: ['iris'], context: 'Processamento embarcado, leitura de sensores e feedback háptico no Projeto Íris.' },
-        { name: 'Microeletrônica', tier: 'project', projects: ['iris'], context: 'Circuitos, regulação de tensão e evolução Bit I → Bit II.' },
-        { name: 'Otimização de processos', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Mapeamento de gargalos e melhoria contínua industrial.' },
-        { name: 'Cronoanálise & controles', tier: 'core', projects: ['fretefy', 'bigbag'], context: 'Medição de tempos, listas de verificação, Qualyteam e rastreabilidade.' }
-      ]
-    }
-  ];
-
-  /* ==========================================================================
-     4b. CERTIFICAÇÕES (FONTE ÚNICA DE VERDADE — 3 DESTAQUES + ACERVO COMPLETO)
-     ========================================================================== */
-  const CERTIFICATES = [
-    { code: 'CERT.01', featured: true, accent: '#C6F135', badge: 'IA & DADOS', year: '2026', title: 'Google AI Professional', sub: 'Coursera · 8 cursos', src: 'assets/certs/cert-01-google-ai.jpg' },
-    { code: 'CERT.02', featured: true, accent: '#38BDF8', badge: 'ENGENHARIA & GEO', year: '2026', title: 'NASA Space Apps Challenge', sub: 'Desafio Global · NASA', src: 'assets/certs/cert-02-nasa-space-apps.jpg' },
-    { code: 'CERT.03', featured: false, year: 'ACTECH', title: 'ACTECH Explica: IA em Foco', sub: 'Palestra · 2 h', src: 'assets/certs/cert-03-actech-ia.jpg' },
-    { code: 'CERT.04', featured: false, year: '2025', title: 'Aprendizagem Profissional', sub: 'Rede Cidadã · 1.280 h', src: 'assets/certs/cert-04-jovem-aprendiz.jpg' },
-    { code: 'CERT.05', featured: false, year: '2025', title: 'II Workshop de IA', sub: 'IFMG Ouro Preto · 4 h', src: 'assets/certs/cert-05-workshop-ia.jpg' },
-    { code: 'CERT.06', featured: false, year: '2024', title: 'Técnico em Automação Industrial', sub: 'IFMG Ouro Preto · Diploma', src: 'assets/certs/cert-06-tecnico-automacao.jpg' },
-    { code: 'CERT.07', featured: false, year: '2024', title: 'Encontro de Saberes', sub: 'UFOP · 2024', src: 'assets/certs/cert-07-encontro-saberes.jpg' },
-    { code: 'CERT.08', featured: false, year: '2024', title: 'Oficina CustomGPTs', sub: 'IFMG Ouro Preto · 3 h', src: 'assets/certs/cert-08-customgpts.jpg' },
-    { code: 'CERT.09', featured: false, year: '2024', title: 'Projetos de Automação', sub: 'IFMG Itabirito · Palestrante · 3 h', src: 'assets/certs/cert-09-automacao-itabirito.jpg' },
-    { code: 'CERT.10', featured: true, accent: '#F59E0B', badge: 'MÉRITO ACADÊMICO', year: '2023', title: 'Estudante Destaque IFMG', sub: 'Reitoria IFMG · Mérito Acadêmico', src: 'assets/certs/cert-10-estudante-destaque.jpg' },
-    { code: 'CERT.11', featured: false, year: '2023', title: 'V Olimpíada de Inovação', sub: 'IFMG · Bitmind · 240 h', src: 'assets/certs/cert-11-olimpiada-inovacao.jpg' },
-    { code: 'CERT.12', featured: false, year: '2023', title: 'Rio Innovation Week', sub: 'Participação · 3ª ed.', src: 'assets/certs/cert-12-riw.jpg' },
-    { code: 'CERT.13', featured: false, year: '2023', title: 'Oficina: Lixo Eletrônico', sub: 'IFMG OP · Ministrante · 2 h', src: 'assets/certs/cert-13-lixo-eletronico.jpg' },
-    { code: 'CERT.14', featured: false, year: '2019', title: 'Menção Honrosa — OBMEP', sub: 'IMPA · MEC · 2019', src: 'assets/certs/cert-14-obmep-2019.jpg' },
-    { code: 'CERT.15', featured: false, year: '2017', title: 'Menção Honrosa — OBMEP', sub: 'IMPA · 13ª OBMEP · 2017', src: 'assets/certs/cert-15-obmep-2017.jpg' }
-  ];
-
-  // Sincroniza todas as contagens de cases e certificações a partir dos arrays únicos
-  (function syncDynamicCounts() {
-    const projectTotal = PROJECTS.length;
-    const projectPadded = String(projectTotal).padStart(2, '0');
-    document.querySelectorAll('[data-projects-count]').forEach((el) => {
-      if (el.hasAttribute('data-count-to')) {
-        el.setAttribute('data-count-to', String(projectTotal));
-      }
-      el.textContent = projectPadded;
-    });
-
-    const certTotal = CERTIFICATES.length;
-    const certPadded = String(certTotal).padStart(2, '0');
-    document.querySelectorAll('[data-certs-count]').forEach((el) => {
-      if (el.hasAttribute('data-count-to')) {
-        el.setAttribute('data-count-to', String(certTotal));
-      }
-      el.textContent = certPadded;
-    });
-  })();
-
-  /* ==========================================================================
-     5. TOAST HELPER
-     ========================================================================== */
-  const toastEl = document.getElementById('system-toast');
-  const toastText = document.getElementById('system-toast-text');
-  let toastTimer = null;
-
-  function showToast(message) {
-    if (!toastEl || !toastText) return;
-    toastText.textContent = message;
-    toastEl.classList.remove('opacity-0', 'translate-y-4');
-    toastEl.classList.add('opacity-100', 'translate-y-0');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.classList.add('opacity-0', 'translate-y-4');
-      toastEl.classList.remove('opacity-100', 'translate-y-0');
-    }, 2600);
-  }
-
-  /* ==========================================================================
-     6. STREAMLINED TOP BAR, MAGNETIC SLIDING NAV PILL & 3D REVEAL OBSERVER
-     ========================================================================== */
-  const topBarEl = document.getElementById('top-bar');
-  const progressEl = document.getElementById('scroll-progress');
-  const mobileModuleBadge = document.getElementById('mobile-module-badge');
-  const navRailEl = document.getElementById('desktop-nav-rail');
-  const navSliderEl = document.getElementById('nav-pill-slider');
-  const navLinks = document.querySelectorAll('.nav-link');
-  const sections = document.querySelectorAll('section[data-module]');
-  let activeNavLinkEl = null;
-
-  function moveNavSlider(targetLink, isHoverPreview = false) {
-    if (!navSliderEl || !navRailEl) return;
-    if (!targetLink) {
-      navSliderEl.classList.remove('is-visible', 'is-hovering');
-      return;
-    }
-    const railRect = navRailEl.getBoundingClientRect();
-    const linkRect = targetLink.getBoundingClientRect();
-    if (railRect.width === 0 || linkRect.width === 0) return;
-    const x = linkRect.left - railRect.left;
-    navSliderEl.style.width = `${linkRect.width.toFixed(1)}px`;
-    navSliderEl.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
-    navSliderEl.classList.add('is-visible');
-    navSliderEl.classList.toggle('is-hovering', isHoverPreview);
-  }
-
-  if (navRailEl && isFinePointer && canHover) {
-    navLinks.forEach((link) => {
-      link.addEventListener('pointerenter', () => moveNavSlider(link, link !== activeNavLinkEl));
-    });
-    navRailEl.addEventListener('pointerleave', () => moveNavSlider(activeNavLinkEl, false));
-  }
-
-  window.addEventListener('resize', () => {
-    if (activeNavLinkEl) moveNavSlider(activeNavLinkEl, false);
-  }, { passive: true });
-
-  function updateScrollProgress() {
-    const scrollTop = window.scrollY || document.documentElement.scrollTop;
-    const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-    const ratio = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
-    if (progressEl) progressEl.style.width = `${ratio}%`;
-    if (topBarEl) topBarEl.classList.toggle('is-scrolled', scrollTop > 24);
-  }
-  window.addEventListener('scroll', updateScrollProgress, { passive: true });
-  updateScrollProgress();
-
-  const mobileNavLinks = document.querySelectorAll('[data-mobile-nav]');
-  const telemetryRailEl = document.getElementById('telemetry-rail');
-  const railLinks = document.querySelectorAll('[data-rail-nav]');
-  const MOBILE_BADGE_MAP = {
-    intro: '00 · INÍCIO',
-    thinking: '01 · SOBRE',
-    works: '02 · PROJETOS',
-    experience: '03 · ACTECH',
-    academic: '04 · FORMAÇÃO',
-    toolbox: '05 · STACK',
-    principles: '06 · PRINCÍPIOS',
-    outside: '07 · CAMPO',
-    connect: '08 · CONTATO'
-  };
-
-  const sectionObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        const modLabel = entry.target.getAttribute('data-module');
-        const secId = entry.target.id;
-        if (mobileModuleBadge) {
-          mobileModuleBadge.textContent = MOBILE_BADGE_MAP[secId] || (modLabel ? modLabel.replace(' // ', ' · ') : '00');
-        }
-        activeNavLinkEl = null;
-        navLinks.forEach((link) => {
-          const isActive = link.getAttribute('data-nav') === secId;
-          if (isActive) activeNavLinkEl = link;
-          link.classList.toggle('text-limeTech', isActive);
-          link.classList.toggle('text-muted', !isActive);
-          if (isActive) link.setAttribute('aria-current', 'location');
-          else link.removeAttribute('aria-current');
-        });
-        mobileNavLinks.forEach((link) => {
-          const isActive = link.getAttribute('data-mobile-nav') === secId;
-          link.setAttribute('data-active', String(isActive));
-          if (isActive) link.setAttribute('aria-current', 'location');
-          else link.removeAttribute('aria-current');
-        });
-        railLinks.forEach((link) => {
-          const isActive = link.getAttribute('data-rail-nav') === secId;
-          link.setAttribute('data-active', String(isActive));
-          if (isActive) link.setAttribute('aria-current', 'location');
-          else link.removeAttribute('aria-current');
-        });
-        if (telemetryRailEl) {
-          telemetryRailEl.classList.toggle('is-over-light', secId === 'outside');
-        }
-        moveNavSlider(activeNavLinkEl, false);
-      });
-    },
-    { rootMargin: '-32% 0px -56% 0px', threshold: 0 }
-  );
-  sections.forEach((sec) => sectionObserver.observe(sec));
-
-  function observeReveals(root = document) {
-    const els = root.querySelectorAll('.reveal:not(.is-visible)');
-    if (prefersReducedMotion) {
-      els.forEach((el) => el.classList.add('is-visible'));
-      return;
-    }
-    const obs = new IntersectionObserver(
-      (entries, o) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-visible');
-            o.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
-    );
-    els.forEach((el) => obs.observe(el));
-  }
-  observeReveals();
-
-  /* ==========================================================================
-     6b. SPACEX MISSION METRICS COUNT-UP (VIEWPORT-TRIGGERED ONCE)
-     ========================================================================== */
-  (function initMissionMetrics() {
-    const band = document.getElementById('mission-metrics');
-    if (!band) return;
-    const counters = Array.from(band.querySelectorAll('[data-count-to]'));
-    if (!counters.length) return;
-
-    function formatVal(n, pad, suffix) {
-      const s = pad ? String(Math.round(n)).padStart(pad, '0') : String(Math.round(n));
-      return s + (suffix || '');
-    }
-
-    if (prefersReducedMotion) {
-      counters.forEach((el) => {
-        el.textContent = formatVal(
-          Number(el.getAttribute('data-count-to')),
-          Number(el.getAttribute('data-count-pad')) || 0,
-          el.getAttribute('data-count-suffix') || ''
-        );
-      });
-      return;
-    }
-
-    const io = new IntersectionObserver((entries, obs) => {
-      if (!entries[0].isIntersecting) return;
-      obs.disconnect();
-      const start = performance.now();
-      const duration = 900;
-
-      function tick(now) {
-        const t = clamp((now - start) / duration, 0, 1);
-        const eased = easeOutCubic(t);
-        counters.forEach((el) => {
-          const target = Number(el.getAttribute('data-count-to')) || 0;
-          const pad = Number(el.getAttribute('data-count-pad')) || 0;
-          const suffix = el.getAttribute('data-count-suffix') || '';
-          el.textContent = formatVal(target * eased, pad, suffix);
-        });
-        if (t < 1) requestAnimationFrame(tick);
-      }
-      requestAnimationFrame(tick);
-    }, { threshold: 0.2 });
-
-    io.observe(band);
-  })();
-
-  /* ==========================================================================
-     7. MOBILE DRAWER (SMOOTH ANIMATED + ACCESSIBLE)
-     ========================================================================== */
-  const mobileMenuBtn = document.getElementById('mobile-menu-btn');
-  const mobileDrawer = document.getElementById('mobile-drawer');
-  const iconOpen = document.getElementById('icon-menu-open');
-  const iconClose = document.getElementById('icon-menu-close');
-
-  function setMobileMenu(open) {
-    if (!mobileDrawer || !mobileMenuBtn) return;
-    mobileMenuBtn.setAttribute('aria-expanded', String(open));
-    mobileDrawer.setAttribute('data-open', String(open));
-    mobileDrawer.setAttribute('aria-hidden', String(!open));
-    if (iconOpen) iconOpen.classList.toggle('hidden', open);
-    if (iconClose) iconClose.classList.toggle('hidden', !open);
-    document.body.style.overflow = open ? 'hidden' : '';
-  }
-
-  if (mobileMenuBtn) {
-    mobileMenuBtn.addEventListener('click', () => {
-      setMobileMenu(mobileMenuBtn.getAttribute('aria-expanded') !== 'true');
-    });
-  }
-  document.querySelectorAll('.mobile-nav-link').forEach((l) => l.addEventListener('click', () => setMobileMenu(false)));
-
-  /* ==========================================================================
-     8. PORTRAIT FALLBACK SAFETY
-     ========================================================================== */
-  (function initPortraitFallback() {
-    const img = document.getElementById('portrait-img');
-    const placeholder = document.getElementById('portrait-placeholder');
-    if (!img || !placeholder) return;
-    img.addEventListener('error', () => {
-      img.classList.add('hidden');
-      placeholder.classList.remove('hidden');
-    });
-  })();
-
-  /* ==========================================================================
-     9. SPRING-DAMPED SPATIAL 3D TILT + DIRECTIONAL #C6F135 SHEEN (FINE POINTER)
-        Critically-tuned spring (no snapping on enter/leave), hover lift in Z,
-        lerped sheen, and CSS transform transitions suspended while engaged so
-        .reveal / Tailwind transition-all never fight the per-frame transform.
-     ========================================================================== */
-  function bindSpatialTilt(root = document) {
-    if (prefersReducedMotion || !isFinePointer || !canHover) return;
-    const targets = root.querySelectorAll('.spatial-tilt:not([data-tilt-bound])');
-
-    targets.forEach((el) => {
-      el.setAttribute('data-tilt-bound', 'true');
-      const maxDeg = Number(el.getAttribute('data-tilt-max')) || 5;
-      const K = 0.075;   // stiffness
-      const D = 0.24;    // damping
-      const s = { rx: 0, ry: 0, vx: 0, vy: 0, lift: 0, vl: 0, shx: 50, shy: 50 };
-      const tgt = { rx: 0, ry: 0, lift: 0, shx: 50, shy: 50 };
-      let raf = null;
-      let engaged = false;
-
-      function engage() {
-        if (engaged) return;
-        engaged = true;
-        el.style.transitionProperty = 'opacity, color, background-color, border-color, box-shadow';
-        el.classList.add('is-tilting');
-      }
-
-      function release() {
-        engaged = false;
-        el.style.transform = '';
-        el.style.transitionProperty = '';
-        el.classList.remove('is-tilting');
-      }
-
-      function tick() {
-        s.vx += (tgt.rx - s.rx) * K; s.vx *= 1 - D; s.rx += s.vx;
-        s.vy += (tgt.ry - s.ry) * K; s.vy *= 1 - D; s.ry += s.vy;
-        s.vl += (tgt.lift - s.lift) * K; s.vl *= 1 - D; s.lift += s.vl;
-        s.shx = lerp(s.shx, tgt.shx, 0.18);
-        s.shy = lerp(s.shy, tgt.shy, 0.18);
-
-        el.style.transform =
-          `perspective(1000px) rotateX(${s.rx.toFixed(3)}deg) rotateY(${s.ry.toFixed(3)}deg) translateZ(${s.lift.toFixed(2)}px)`;
-        el.style.setProperty('--sheen-x', `${s.shx.toFixed(1)}%`);
-        el.style.setProperty('--sheen-y', `${s.shy.toFixed(1)}%`);
-
-        const settled =
-          Math.abs(tgt.rx - s.rx) < 0.01 && Math.abs(tgt.ry - s.ry) < 0.01 &&
-          Math.abs(s.vx) < 0.005 && Math.abs(s.vy) < 0.005 &&
-          Math.abs(tgt.lift - s.lift) < 0.02 && Math.abs(s.vl) < 0.01;
-
-        if (settled) {
-          if (tgt.rx === 0 && tgt.ry === 0 && tgt.lift === 0) {
-            s.rx = s.ry = s.vx = s.vy = s.lift = s.vl = 0;
-            release();
-          }
-          raf = null; // idle until the pointer moves again
-          return;
-        }
-        raf = requestAnimationFrame(tick);
-      }
-
-      function kick() {
-        if (!raf) raf = requestAnimationFrame(tick);
-      }
-
-      el.addEventListener('pointerenter', (e) => {
-        if (e.pointerType !== 'mouse') return;
-        engage();
-        tgt.lift = 6;
-        el.style.setProperty('--sheen-o', '1');
-        kick();
-      });
-
-      el.addEventListener('pointermove', (e) => {
-        if (e.pointerType !== 'mouse') return;
-        engage();
-        const r = el.getBoundingClientRect();
-        const px = clamp((e.clientX - r.left) / r.width, 0, 1);
-        const py = clamp((e.clientY - r.top) / r.height, 0, 1);
-        tgt.rx = -(py - 0.5) * maxDeg * 2;
-        tgt.ry = (px - 0.5) * maxDeg * 2;
-        tgt.lift = 6;
-        tgt.shx = px * 100;
-        tgt.shy = py * 100;
-        el.style.setProperty('--sheen-o', '1');
-        kick();
-      });
-
-      el.addEventListener('pointerleave', () => {
-        tgt.rx = 0;
-        tgt.ry = 0;
-        tgt.lift = 0;
-        el.style.setProperty('--sheen-o', '0');
-        kick();
-      });
-    });
-  }
-  bindSpatialTilt();
-
-  /* ==========================================================================
-     10. HERO 3D — MODULAR CONTINUOUS SPACE-TO-COMPUTE JOURNEY (js/journey/*)
-         Single unified 11-stage Three.js WebGL cinema experience + 2D fallback.
-     ========================================================================== */
-  if (window.SpaceComputeJourney && typeof window.SpaceComputeJourney.init === 'function') {
-    window.SpaceComputeJourney.init({
-      loadThree,
-      createLoop,
-      bindVisibility,
-      capDPR,
-      freshCanvas,
-      webglSupported,
-      dynImport,
-      prefersReducedMotion,
-      isFinePointer
-    });
-  }
-
-  /* ==========================================================================
-     11. SECTION 06: TOPOGRAPHIC TERRAIN (OFF-WHITE #EAE8E1)
-         11a. Enhanced Canvas 2D fallback (organic curves + damped scroll pitch)
-     ========================================================================== */
-  function initTopo2DFallback(canvas, wrap, section) {
-    if (!canvas || !wrap || !section) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    wrap.classList.add('is-ready');
-
-    let width = 0, height = 0;
-    let dpr = capDPR(2);
-    let targetScroll = 0.5;
-    let smoothScroll = 0.5;
-
-    function updateTopoScroll() {
-      const rect = section.getBoundingClientRect();
-      const vh = window.innerHeight || 1;
-      targetScroll = clamp((vh - rect.top) / (vh + rect.height), 0, 1);
-    }
-    window.addEventListener('scroll', updateTopoScroll, { passive: true });
-    updateTopoScroll();
-    smoothScroll = targetScroll;
-
-    // Smooth organic multi-octave ridge heightfield
-    function sampleHeight(u, v, t) {
-      const w1 = Math.sin(u * 4.4 + v * 2.6 + t * 0.85) * 46;
-      const w2 = Math.cos(u * 8.6 - v * 4.2 - t * 0.55) * 23;
-      const w3 = Math.sin((u * 3.1 - v * 5.2) + Math.cos(u * 2.4 + t * 0.4) * 1.4) * 26;
-      const ridge = (1 - Math.abs(Math.sin(u * 2.9 + v * 3.5 + t * 0.35))) * 34;
-      return (w1 + w2 + w3 + ridge) * (0.42 + v * 0.68);
-    }
-
-    function resize() {
-      const rect = wrap.getBoundingClientRect();
-      width = Math.max(300, rect.width);
-      height = Math.max(400, rect.height);
-      dpr = capDPR(2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawTopo(0, 16.7);
-    }
-
-    function drawTopo(time, dt) {
-      ctx.clearRect(0, 0, width, height);
-      const damp = 1 - Math.exp(-dt * 0.006);
-      smoothScroll += (targetScroll - smoothScroll) * damp;
-
-      const isSmall = width < 768;
-      const rows = isSmall ? 16 : 24;
-      const cols = isSmall ? 24 : 38;
-      const t = prefersReducedMotion ? 0.6 : time * 0.00032;
-      const pitch = 0.58 + (smoothScroll - 0.5) * 0.42;
-      const focal = 580;
-      const cx = width * 0.5;
-      const cy = height * (0.64 - (smoothScroll - 0.5) * 0.08);
-      const spanX = width * 1.44;
-      const spanZ = 1040;
-
-      const grid = [];
-      for (let r = 0; r < rows; r++) {
-        const rowPts = [];
-        const rzNorm = r / (rows - 1);
-        const z = 120 + rzNorm * spanZ;
-        for (let c = 0; c < cols; c++) {
-          const cxNorm = c / (cols - 1) - 0.5;
-          const x = cxNorm * spanX;
-          const elev = sampleHeight(cxNorm, rzNorm, t);
-          const y = 148 - elev;
-
-          const ry = y * Math.cos(pitch) - z * Math.sin(pitch) * 0.19;
-          const rz = z + y * Math.sin(pitch) * 0.16;
-          const sc = focal / Math.max(120, focal + rz);
-
-          rowPts.push({
-            sx: cx + x * sc,
-            sy: cy + ry * sc,
-            elev
-          });
-        }
-        grid.push(rowPts);
-      }
-
-      // Organic smoothed contour curves via quadratic midpoints
-      for (let r = 0; r < rows; r++) {
-        const isIndex = r % 4 === 0;
-        const depthFade = 1 - r / rows;
-        const alpha = (isIndex ? 0.065 : 0.035) + depthFade * (isIndex ? 0.11 : 0.075);
-        ctx.strokeStyle = `rgba(16, 18, 16, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = isIndex ? 1.25 : 0.85;
-        ctx.beginPath();
-        const row = grid[r];
-        ctx.moveTo(row[0].sx, row[0].sy);
-        for (let c = 1; c < cols - 1; c++) {
-          const mx = (row[c].sx + row[c + 1].sx) * 0.5;
-          const my = (row[c].sy + row[c + 1].sy) * 0.5;
-          ctx.quadraticCurveTo(row[c].sx, row[c].sy, mx, my);
-        }
-        ctx.lineTo(row[cols - 1].sx, row[cols - 1].sy);
-        ctx.stroke();
-      }
-
-      // Subtle longitudinal meridian gridlines
-      ctx.lineWidth = 0.75;
-      for (let c = 0; c < cols; c += 3) {
-        ctx.strokeStyle = 'rgba(16, 18, 16, 0.042)';
-        ctx.beginPath();
-        ctx.moveTo(grid[0][c].sx, grid[0][c].sy);
-        for (let r = 1; r < rows - 1; r++) {
-          const mx = (grid[r][c].sx + grid[r + 1][c].sx) * 0.5;
-          const my = (grid[r][c].sy + grid[r + 1][c].sy) * 0.5;
-          ctx.quadraticCurveTo(grid[r][c].sx, grid[r][c].sy, mx, my);
-        }
-        ctx.lineTo(grid[rows - 1][c].sx, grid[rows - 1][c].sy);
-        ctx.stroke();
-      }
-    }
-
-    const loop = createLoop((dt, t) => drawTopo(t, dt));
-    if (prefersReducedMotion) {
-      drawTopo(0, 16.7);
-    } else {
-      bindVisibility(section, (visible) => {
-        if (visible) {
-          updateTopoScroll();
-          loop.start();
-        } else {
-          loop.stop();
-        }
-      }, '60px');
-    }
-
-    new ResizeObserver(resize).observe(wrap);
-    resize();
-  }
-
-  /* ==========================================================================
-     11b. SECTION 06 — THREE.JS WEBGL ORGANIC TOPOGRAPHIC RELIEF TERRAIN
-          Simplex/FBM ridged heightfield, screen-space antialiased organic
-          contour lines (curvas de nível) + delicate wireframe mesh over #EAE8E1,
-          real-time gentle elevation undulation, scroll-coupled camera tilt.
-     ========================================================================== */
-  const TOPO_VS = `
+(()=>{"use strict";const R=window.matchMedia("(prefers-reduced-motion: reduce)").matches,de=window.matchMedia("(pointer: fine)").matches,Ee=window.matchMedia("(hover: hover)").matches,Z=(e,t,o)=>Math.min(o,Math.max(t,e)),yt=(e,t,o)=>e+(t-e)*o,ya=(e,t,o)=>{const a=Z((o-e)/(t-e),0,1);return a*a*(3-2*a)},ye=(navigator.hardwareConcurrency||4)<=4||(navigator.deviceMemory||8)<=4,Pe=(e=2)=>Math.min(window.devicePixelRatio||1,ye?Math.min(e,1.25):Math.min(e,1.75)),Ut=e=>1-Math.pow(1-e,3),pe={y:window.scrollY||0,v:0,t:performance.now()};window.addEventListener("scroll",()=>{const e=performance.now(),t=window.scrollY||0,o=Math.max(1,e-pe.t);pe.v=pe.v*.55+(t-pe.y)/o*.45,pe.y=t,pe.t=e},{passive:!0});function Qt(){return performance.now()-pe.t>140?0:pe.v}function De(e){let t=null,o=0,a=!1;function i(n){const s=o?Math.min(64,n-o):16.7;o=n,t=requestAnimationFrame(i),e(s,n)}return{start(){a||(a=!0,o=0,t=requestAnimationFrame(i))},stop(){a=!1,t&&cancelAnimationFrame(t),t=null},get running(){return a}}}let at=!1;const ot=new Set;function $e(e){at!==e&&(at=e,document.documentElement.classList.toggle("is-modal-open",e),document.body.classList.toggle("is-modal-open",e),["main-content","top-bar","telemetry-rail"].forEach(t=>{const o=document.getElementById(t);o&&(o.inert=e)}),ot.forEach(t=>{try{t()}catch{}}))}function Oe(e,t,o="0px"){let a=!1;const i=()=>t(a&&!document.hidden&&!at),n=new IntersectionObserver(s=>{a=s[s.length-1].isIntersecting,i()},{rootMargin:o,threshold:0});return n.observe(e),document.addEventListener("visibilitychange",i),ot.add(i),()=>{n.disconnect(),document.removeEventListener("visibilitychange",i),ot.delete(i)}}const nt=(()=>{try{const e=document.createElement("canvas"),t=e.getContext("webgl2")||e.getContext("webgl");if(!t)return!1;const o=t.getExtension("WEBGL_lose_context");return o&&o.loseContext(),!0}catch{return!1}})(),We=e=>import(e),Kt=["https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"];let it=null;function wt(){return it||(it=(async()=>{if(!We||!nt)throw new Error("WebGL/ESM unavailable");for(const e of Kt)try{const t=await We(e);if(t&&t.WebGLRenderer)return t}catch{}throw new Error("Three.js CDN unreachable")})(),it)}function At(e){const t=e.cloneNode(!1);return e.replaceWith(t),t}const kt={bit1:{src:"assets/bit-1.webp?v=20261130b",alt:"Protótipo Bit I do Projeto Íris com Arduino Uno e shield customizado em fenolite",w:833,h:999},bit2:{src:"assets/bit-2.webp?v=20261130b",alt:"Protótipo Bit II autônomo e portátil do Projeto Íris com duas baterias, sistema de carregamento e cabos reforçados",w:1107,h:843}},Q=[{id:"iris",index:"01",accent:"#C6F135",period:"2023 · IFMG / RIW",scope:"Hardware Assistivo · Baixo Custo · Offline",roleShort:"Líder Técnico · Bitmind",resultLabel:"ENTREGA //",before:"Bit I em Arduino Uno com shield em fenolite, funcional em bancada, mas ainda preso a alimentação externa.",after:"Bit II portátil e 100% offline em Arduino Nano, com duas baterias, recarga embarcada e cabos reforçados, apresentado na final da V Olimpíada de Inovação do IFMG.",metric:"Orçamento ~4× menor · Operação offline",cardSummary:"Óculos ultrassônicos, caixa offline em Arduino e pulseiras de vibração progressiva para locomoção assistiva de baixo custo.",cardResult:"Duas gerações funcionais de hardware assistivo (Bit I apresentado na Rio Innovation Week 2023 e Bit II portátil offline levado à final da V Olimpíada de Inovação do IFMG), com orçamento cerca de 4 vezes menor que a segunda equipe mais econômica.",highlights:[{k:"EVOLUÇÃO",v:"Bit I (Uno) → Bit II (Nano)"},{k:"ORÇAMENTO",v:"Menor custo da Olimpíada (~4× menor)"},{k:"EXPOSIÇÃO",v:"Finalista V Olimpíada IFMG · RIW 2023"}],name:"Projeto Íris · Bitmind",shortTag:"Hardware Assistivo",category:"Hardware / Tecnologia Assistiva / Embarcados",summary:"Dispositivo vestível assistivo de baixo custo criado com a equipe Bitmind para ampliar a autonomia e a segurança de pessoas com deficiência visual. Inspirado na ecolocalização, combina óculos com sensores ultrassônicos, caixa de processamento offline e pulseiras de vibração direcional.",problem:"Mais de 250 milhões de pessoas convivem com deficiência visual no mundo. Alternativas como o cão-guia têm custo inacessível para a maioria, enquanto a bengala sozinha não cobre obstáculos acima da linha da cintura, reduzindo a autonomia na locomoção diária.",built:"Como líder técnico da equipe Bitmind, coordenei o desenvolvimento do hardware embarcado e do firmware em Arduino. Integrei os sensores ultrassônicos, a unidade dedicada com alimentação regulada e o acionamento direcional das pulseiras vibratórias, além de conduzir demonstrações técnicas para avaliadores e visitantes.",role:"Líder técnico da equipe Bitmind, responsável pela arquitetura do hardware, firmware embarcado, evolução Bit I → Bit II e apresentações técnicas.",stack:["Hardware","Arduino (Uno / Nano)","Ultrassônico","Feedback Háptico"],deliverables:["Protótipo Bit I (REV.01): Arduino Uno com shield customizado em fenolite para validação funcional em bancada","Protótipo Bit II (REV.02): unidade portátil e offline em Arduino Nano com duas baterias, carregamento embarcado e pulseiras direcionais para a final da V Olimpíada de Inovação do IFMG","Menor orçamento de prototipagem da V Olimpíada de Inovação do IFMG (240h), cerca de 4 vezes abaixo da segunda equipe mais econômica","Exposição ao vivo no estande do IFMG e pitch na Rio Innovation Week 2023"],learnings:["Simplicidade e baixo custo não são limitações: projetar sem excessos permitiu fazer muito com pouco e manter o dispositivo acessível.","Levar o hardware da bancada (Bit I) para a autonomia portátil com baterias (Bit II) trouxe aprendizados reais de ergonomia, energia e robustez mecânica.","Demonstrar o dispositivo ao vivo na Rio Innovation Week mostrou que explicar o valor humano do projeto pesa tanto quanto a engenharia interna."]},{id:"bigbag",index:"02",accent:"#38BDF8",period:"2026 · ACTECH",scope:"Web · Nuvem · IA · Automação",roleShort:"Processo, Web & Automação",resultLabel:"RESULTADO //",before:"Apontamentos fragmentados dificultavam a rastreabilidade de lotes, o controle de estoque, o backlog e o repasse de informações da triagem.",after:"Operação de triagem centralizada em ambiente web e nuvem, com distribuição semanal automatizada de estoque, backlog e chegadas aos interessados.",metric:null,cardSummary:"Aplicação web, Firebase, Cloudflare R2 e Gemini API centralizando a rotina de triagem e relatórios semanais.",cardResult:"Centralizou a triagem em nuvem e automatizou o envio semanal de estoque, backlog e chegadas para os interessados.",highlights:[{k:"ARQUITETURA",v:"06 Camadas Integradas"},{k:"NUVEM & IA",v:"Firebase · R2 · Gemini API"},{k:"ORQUESTRAÇÃO",v:"Apps Script + Power Automate"}],name:"Triagem de Big Bags · Ecossistema Digital",shortTag:"Web · Nuvem · IA",category:"Web / Nuvem / IA / Automação de Processos",summary:"Organização operacional em área e ecossistema digital na Actech conectando interface web, nuvem, IA e envio semanal.",problem:"Registros fragmentados limitavam a rastreabilidade de lotes, o controle de estoque e atrasavam o repasse de informações da triagem.",built:"Acompanhei a rotina diariamente em área, organizei o fluxo, escrevi o procedimento operacional, treinei o pessoal e construí aplicação web (HTML/CSS/JS) integrada a Firebase, Cloudflare R2, Gemini API, Google Apps Script e Power Automate.",role:"Acompanhamento diário em área, organização do fluxo, redação do procedimento operacional, treinamento da equipe, mobilização de recursos e desenvolvimento web, nuvem e automação de relatórios.",stack:["HTML / CSS / JS","Firebase","Cloudflare R2","Gemini API","Apps Script","Power Automate"],deliverables:["Acompanhamento diário em área, organização do fluxo e estruturação da triagem","Elaboração do procedimento operacional, treinamento de pessoal e mobilização de recursos","Aplicação web para registros diários, controle de estoque, backlog e chegadas","Centralização em nuvem (Firebase + Cloudflare R2)","Relatórios assistidos por IA (Gemini API) e disparo semanal automatizado aos interessados"],learnings:["Organizar o fluxo físico, treinar a equipe e documentar o procedimento antes de codificar evita digitalizar gargalos.","Serviços enxutos e especializados entregam robustez sem complexidade excessiva.","Fechar o ciclo com envio semanal automático garante visibilidade contínua para todos os interessados."]},{id:"fretefy",index:"03",accent:"#F59E0B",period:"2026 · ACTECH",scope:"ETL · Power Query · Excel",roleShort:"Modelagem ETL & 8 KPIs",resultLabel:"RESULTADO //",before:"Extrações brutas do Fretefy exigiam tratamento, atualizações e conferências manuais demoradas; 8 indicadores logísticos eram acompanhados apenas de forma empírica.",after:"Pipeline ETL reutilizável em Power Query consolidando o TPV mensal em menos de 5 minutos e estruturando 8 KPIs logísticos em painéis.",metric:"TPV mensal em < 5 min · 8 KPIs",cardSummary:"Pipeline ETL em Power Query gerando o TPV mensal em menos de 5 minutos e estruturando 8 KPIs logísticos.",cardResult:"Eliminou praticamente todo o processo manual, gerando o TPV mensal e 8 KPIs em menos de 5 minutos.",highlights:[{k:"PIPELINE",v:"Power Query ETL (4 Estágios)"},{k:"KPI CENTRAL",v:"TPV mensal em < 5 min"},{k:"KPIS CALCULADOS",v:"08 Indicadores Logísticos"}],name:"Automação de Dados Fretefy",shortTag:"ETL & Indicadores",category:"Análise de Dados / ETL / Logística",summary:"Fluxo ETL em Excel e Power Query transformando extrações brutas do Fretefy em visões logísticas com 8 KPIs automatizados.",problem:"As extrações brutas do Fretefy exigiam tratamento, atualizações e conferências manuais demoradas, sem um caminho simples de automação, enquanto vários KPIs logísticos eram acompanhados apenas na base empírica.",built:"Estruturei um pipeline ETL reutilizável em Excel e Power Query conectado a tabelas dinâmicas e dashboards para automatizar o fechamento do TPV mensal e consolidar 8 KPIs por histórico, dia da semana, turno, frota e capacidade.",role:"Modelagem ETL no Power Query, automação do cálculo de TPV e estruturação de 8 KPIs e visões analíticas.",stack:["Excel","Power Query","ETL","Tabelas Dinâmicas","8 KPIs","Dashboards"],deliverables:["Pipeline ETL reproduzível reduzindo tratamento, atualizações e conferências manuais","Fechamento do TPV mensal (Tempo de Permanência de Veículos) em menos de 5 minutos","Estruturação de 8 KPIs logísticos antes acompanhados apenas de forma empírica","Painéis por histórico, turno, dia da semana, tipo de veículo e capacidade"],learnings:["A confiabilidade do indicador nasce na consistência da etapa de tratamento de dados.","Transformar percepções empíricas do pátio em 8 KPIs estruturados revela gargalos invisíveis em médias gerais.","Automatizar na ferramenta que a equipe já usa acelera o entendimento e a adoção na rotina."]}],It={agrobit:{id:"agrobit",index:"48H",isConcept:!0,badgeLabel:"HACKATHON · 48H",accent:"#34D399",period:"2026 · NASA SPACE APPS",scope:"Hackathon 48h · APIs Abertas · Web · FastAPI",roleShort:"Ideação em equipe · Front-end & Solo",resultLabel:"CONCEITO & PROTÓTIPO 48H //",repoUrl:"https://github.com/batmit/Nasa-Space-Apps",before:"Informações fragmentadas entre portais técnicos e falta de dados precisos sobre o próprio terreno.",after:"Centralizar a consulta em uma única interface web, somada ao protótipo de coleta de solo em campo para gerar recomendações práticas sob medida.",metric:null,cardSummary:"Participação de 48h no NASA Space Apps com a equipe Bitmindop em uma proposta AgTech com dados abertos e protótipo de solo.",cardResult:"Uma plataforma web centralizada onde o produtor informa dados do solo (ou usa o protótipo de coleta local para medições mais precisas), a cultura desejada, objetivos e restrições. Como retorno, recebe recomendações de manejo, rotação e consórcio de culturas, um índice estimado de sucesso e o histórico regional de chuvas, secas, temperatura e radiação solar.",highlights:[{k:"APIS UTILIZADAS",v:"Gemini · Embrapa · NASA POWER · OSM"},{k:"FRONT-END & SOLO",v:"HTML · CSS · JS · Protótipo de Solo"},{k:"BACK-END (EQUIPE)",v:"Python · FastAPI"}],name:"AGROBIT · NASA Space Apps",shortTag:"Hackathon · 48h",category:"Maratona Global / Ideação / Arquitetura & APIs",summary:"Participação no hackathon global NASA Space Apps Challenge com a equipe Bitmindop, no desafio “Mudança de rumo: Adaptando fazendas com dados da NASA”. Em 48 horas, estruturamos a ideia e o protótipo conceitual de uma ferramenta de apoio ao pequeno produtor.",problem:"Pequenos produtores lidam com dados geográficos, climáticos e agronômicos espalhados em fontes complexas. O cenário piora quando não existe uma análise recente do solo, o que dificulta planejar o plantio com segurança.",built:"Atuei na concepção da plataforma centralizada, no conceito do protótipo de coleta de solo e no front-end em HTML, CSS e JavaScript. Outros integrantes da equipe desenvolveram o back-end em Python com FastAPI responsável por conectar as quatro APIs.",role:"Ideação do produto, desenho do fluxo entre plataforma e protótipo de solo, apoio ao front-end e estruturação do pitch.",stack:["HTML / CSS / JS","Python & FastAPI (Equipe)","Git & GitHub","Conceito IoT (Solo)","Gemini API","API Embrapa","API NASA POWER","API OpenStreetMap"],deliverables:["Desenho do fluxo completo da plataforma web centralizada e defesa no pitch final","Concepção do protótipo de medição local de solo para produtores sem laudo técnico","Integração do front-end (HTML/CSS/JS) ao back-end em Python e FastAPI desenvolvido pela equipe","Versionamento colaborativo em Git e GitHub com código aberto da maratona"],learnings:["Unir dados de satélite a uma proposta de medição local do solo torna a recomendação muito mais útil para quem trabalha no campo sem laudo prévio.","Em 48 horas, dividir bem front-end, back-end, conceito de hardware e pitch vale mais do que tentar abraçar um escopo grande demais."]}},je=[{index:"01",discipline:"FÍSICA",theme:"CURIOSIDADE",accent:"#38BDF8",quote:"“Eu não tenho talentos especiais, sou apenas apaixonadamente curioso.”",author:"Albert Einstein",role:"Físico Teórico · Relatividade",note:"Curiosidade prática desmonta a caixa preta, do gargalo no pátio à arquitetura de uma nova API."},{index:"02",discipline:"ESTOICISMO",theme:"AÇÃO",accent:"#F59E0B",quote:"“O impedimento à ação faz avançar a ação. O que está no caminho torna-se o caminho.”",author:"Marco Aurélio",role:"Filósofo Estoico · Meditações",note:"Restrições de bancada, dados brutos e limitações de campo definem o desenho real da solução."},{index:"03",discipline:"ENGENHARIA",theme:"EXPERIMENTAÇÃO",accent:"#C6F135",quote:"“No mínimo, estou comprometido a falhar de uma nova maneira.”",author:"Elon Musk",role:"Engenheiro-Chefe · SpaceX",note:"Do Bit I ao Bit II e da planilha manual ao fluxo em nuvem: iterar cedo elimina falhas estruturais."},{index:"04",discipline:"FÍSICA",theme:"COMPREENSÃO",accent:"#38BDF8",quote:"“O que eu não consigo criar, eu não compreendo.”",author:"Richard Feynman",role:"Físico · Eletrodinâmica Quântica",note:"Construir o circuito, o ETL e a aplicação força entendimento real, muito além da teoria no papel."},{index:"05",discipline:"ESTOICISMO",theme:"PREPARO",accent:"#F59E0B",quote:"“Sorte é o que acontece quando a preparação encontra a oportunidade.”",author:"Sêneca",role:"Filósofo Estoico · Cartas a Lucílio",note:"Formação técnica, cronoanálise disciplinada e base sólida transformam demandas em entregas concretas."},{index:"06",discipline:"ENGENHARIA",theme:"INFORMAÇÃO",accent:"#C6F135",quote:"“A informação é a resolução da incerteza.”",author:"Claude Shannon",role:"Engenheiro & Matemático · Teoria da Informação",note:"Modelar dados de expedição e estruturar KPIs substitui achismo operacional por decisão objetiva."},{index:"07",discipline:"MATEMÁTICA",theme:"RIGOR",accent:"#A78BFA",quote:"“Não é o conhecimento, mas o ato de aprender; não a posse, mas o ato de chegar lá, que concede a maior satisfação.”",author:"Carl Friedrich Gauss",role:"Matemático & Físico · Príncipe da Matemática",note:"Dominar uma nova ferramenta, do microcontrolador à nuvem, nasce do gosto pelo processo de investigação."},{index:"08",discipline:"ESTOICISMO",theme:"CONTROLE",accent:"#F59E0B",quote:"“Não são os eventos que perturbam as pessoas, mas os julgamentos que fazem sobre eles.”",author:"Epicteto",role:"Filósofo Estoico · Enquirídio",note:"Sob pressão em palco, fábrica ou prazo apertado, clareza analítica supera reação impulsiva."},{index:"09",discipline:"ENGENHARIA",theme:"VISÃO",accent:"#C6F135",quote:"“O presente é deles; o futuro, pelo qual realmente trabalhei, é meu.”",author:"Nikola Tesla",role:"Engenheiro Eletricista & Inventor",note:"Investir hoje em engenharia, automação e sistemas sólidos constrói base técnica de longo prazo."},{index:"10",discipline:"MATEMÁTICA",theme:"HORIZONTE",accent:"#A78BFA",quote:"“Só podemos ver um pouco do futuro, mas o suficiente para perceber que há muito a fazer.”",author:"Alan Turing",role:"Matemático & Pai da Computação",note:"Cada solução construída revela o próximo nível de automação, dados e integração possível."}],oe=[{id:"data",label:"DADOS & ANÁLISE",code:"MOD.01",tools:[{name:"Excel",tier:"core",projects:["fretefy"],context:"Modelagem analítica, cálculos automatizados e painéis operacionais na rotina industrial."},{name:"Power Query",tier:"core",projects:["fretefy"],context:"Pipeline ETL reproduzível sobre bases logísticas do Fretefy."},{name:"Análise de dados",tier:"core",projects:["fretefy","bigbag"],context:"Leitura de padrões, gargalos operacionais e indicadores logísticos."},{name:"ETL",tier:"project",projects:["fretefy"],context:"Limpeza e modelagem de dados brutos em bases confiáveis."},{name:"KPIs",tier:"core",projects:["fretefy","bigbag"],context:"Estruturação de indicadores como TPV, estoque, backlog e eficiência."},{name:"Dashboards",tier:"project",projects:["fretefy"],context:"Visões interativas por turno, dia da semana e tipo de veículo."}]},{id:"dev",label:"DESENVOLVIMENTO",code:"MOD.02",tools:[{name:"HTML",tier:"core",projects:["bigbag"],context:"Estrutura semântica para aplicações web operacionais."},{name:"CSS",tier:"core",projects:["bigbag"],context:"Interfaces responsivas orientadas à clareza de uso."},{name:"JavaScript",tier:"core",projects:["bigbag"],context:"Regras interativas, validações e consumo de APIs."},{name:"Aplicações web",tier:"core",projects:["bigbag"],context:"Interfaces web sob medida para centralizar rotinas reais."},{name:"Git & VS Code",tier:"core",projects:["bigbag"],context:"Versionamento e fluxo diário de desenvolvimento."}]},{id:"cloud",label:"NUVEM & INFRA",code:"MOD.03",tools:[{name:"Firebase",tier:"core",projects:["bigbag"],context:"Centralização em nuvem dos registros da triagem de Big Bags."},{name:"Cloudflare R2",tier:"project",projects:["bigbag"],context:"Armazenamento de objetos integrado ao fluxo digital da operação."}]},{id:"ai",label:"IA APLICADA",code:"MOD.04",tools:[{name:"Gemini",tier:"core",projects:["bigbag"],context:"Síntese assistida de relatórios executivos semanais na triagem de Big Bags."},{name:"APIs de IA",tier:"core",projects:["bigbag"],context:"Integração da Gemini API no fluxo automatizado de Big Bags."},{name:"Prototipação com IA",tier:"core",projects:["bigbag"],context:"Aceleração de protótipos e automações com revisão técnica humana."},{name:"Engenharia de prompts",tier:"project",projects:["bigbag"],context:"Instruções estruturadas para síntese técnica e consistência documental."}]},{id:"automation",label:"AUTOMAÇÃO",code:"MOD.05",tools:[{name:"Apps Script",tier:"project",projects:["bigbag"],context:"Automação de processamento e ponte entre serviços."},{name:"Power Automate",tier:"project",projects:["bigbag"],context:"Orquestração e disparo semanal de relatórios."},{name:"Automação de fluxos",tier:"core",projects:["fretefy","bigbag"],context:"Redução de etapas manuais da coleta ao envio de informações."}]},{id:"eng",label:"ENGENHARIA & HARDWARE",code:"MOD.06",tools:[{name:"Automação industrial",tier:"core",projects:["iris","bigbag"],context:"Formação técnica no IFMG e graduação em Eng. de Controle e Automação (UFOP)."},{name:"Arduino",tier:"core",projects:["iris"],context:"Processamento embarcado, leitura de sensores e feedback háptico no Projeto Íris."},{name:"Microeletrônica",tier:"project",projects:["iris"],context:"Circuitos, regulação de tensão e evolução Bit I → Bit II."},{name:"Otimização de processos",tier:"core",projects:["fretefy","bigbag"],context:"Mapeamento de gargalos e melhoria contínua industrial."},{name:"Cronoanálise & controles",tier:"core",projects:["fretefy","bigbag"],context:"Medição de tempos, listas de verificação, Qualyteam e rastreabilidade."}]}],Bt=[{code:"CERT.01",featured:!0,accent:"#C6F135",badge:"IA & DADOS",year:"2026",title:"Google AI Professional",sub:"Coursera · 8 cursos",src:"assets/certs/cert-01-google-ai.webp?v=20261130b",w:840,h:649},{code:"CERT.02",featured:!0,accent:"#38BDF8",badge:"ENGENHARIA & GEO",year:"2026",title:"NASA Space Apps Challenge",sub:"Desafio Global · NASA",src:"assets/certs/cert-02-nasa-space-apps.webp?v=20261130b",w:840,h:649},{code:"CERT.03",featured:!1,year:"ACTECH",title:"ACTECH Explica: IA em Foco",sub:"Palestra · 2 h",src:"assets/certs/cert-03-actech-ia.webp?v=20261130b",w:840,h:594},{code:"CERT.04",featured:!1,year:"2025",title:"Aprendizagem Profissional",sub:"Rede Cidadã · 1.280 h",src:"assets/certs/cert-04-jovem-aprendiz.webp?v=20261130b",w:840,h:648},{code:"CERT.05",featured:!1,year:"2025",title:"II Workshop de IA",sub:"IFMG Ouro Preto · 4 h",src:"assets/certs/cert-05-workshop-ia.webp?v=20261130b",w:840,h:594},{code:"CERT.06",featured:!1,year:"2024",title:"Técnico em Automação Industrial",sub:"IFMG Ouro Preto · Diploma",src:"assets/certs/cert-06-tecnico-automacao.webp?v=20261130b",w:840,h:568},{code:"CERT.07",featured:!1,year:"2024",title:"Encontro de Saberes",sub:"UFOP · 2024",src:"assets/certs/cert-07-encontro-saberes.webp?v=20261130b",w:840,h:594},{code:"CERT.08",featured:!1,year:"2024",title:"Oficina CustomGPTs",sub:"IFMG Ouro Preto · 3 h",src:"assets/certs/cert-08-customgpts.webp?v=20261130b",w:840,h:594},{code:"CERT.09",featured:!1,year:"2024",title:"Projetos de Automação",sub:"IFMG Itabirito · Palestrante · 3 h",src:"assets/certs/cert-09-automacao-itabirito.webp?v=20261130b",w:840,h:613},{code:"CERT.10",featured:!0,accent:"#F59E0B",badge:"MÉRITO ACADÊMICO",year:"2023",title:"Estudante Destaque IFMG",sub:"Reitoria IFMG · Mérito Acadêmico",src:"assets/certs/cert-10-estudante-destaque.webp?v=20261130b",w:840,h:587},{code:"CERT.11",featured:!1,year:"2023",title:"V Olimpíada de Inovação",sub:"IFMG · Bitmind · 240 h",src:"assets/certs/cert-11-olimpiada-inovacao.webp?v=20261130b",w:840,h:594},{code:"CERT.12",featured:!1,year:"2023",title:"Rio Innovation Week",sub:"Participação · 3ª ed.",src:"assets/certs/cert-12-riw.webp?v=20261130b",w:840,h:594},{code:"CERT.13",featured:!1,year:"2023",title:"Oficina: Lixo Eletrônico",sub:"IFMG OP · Ministrante · 2 h",src:"assets/certs/cert-13-lixo-eletronico.webp?v=20261130b",w:840,h:682},{code:"CERT.14",featured:!1,year:"2019",title:"Menção Honrosa · OBMEP",sub:"IMPA · MEC · 2019",src:"assets/certs/cert-14-obmep-2019.webp?v=20261130b",w:840,h:600},{code:"CERT.15",featured:!1,year:"2017",title:"Menção Honrosa · OBMEP",sub:"IMPA · 13ª OBMEP · 2017",src:"assets/certs/cert-15-obmep-2017.webp?v=20261130b",w:840,h:587}];(function(){const e=Q.length,t=String(e).padStart(2,"0");document.querySelectorAll("[data-projects-count]").forEach(s=>{s.hasAttribute("data-count-to")&&s.setAttribute("data-count-to",String(e)),s.textContent=t});const o=Bt.length,a=String(o).padStart(2,"0");document.querySelectorAll("[data-certs-count]").forEach(s=>{s.hasAttribute("data-count-to")&&s.setAttribute("data-count-to",String(o)),s.textContent=a});const i=oe.reduce((s,d)=>s+d.tools.length,0),n=document.getElementById("toolbox-mobile-expand-btn");n&&n.getAttribute("aria-expanded")!=="true"&&(n.textContent=`Ver todas (${i}) ↓`)})();const Re=document.getElementById("system-toast"),$t=document.getElementById("system-toast-text");let Ct=null;function xe(e){!Re||!$t||($t.textContent=e,Re.classList.remove("opacity-0","translate-y-4"),Re.classList.add("opacity-100","translate-y-0"),clearTimeout(Ct),Ct=setTimeout(()=>{Re.classList.add("opacity-0","translate-y-4"),Re.classList.remove("opacity-100","translate-y-0")},2600))}const Ft=document.getElementById("top-bar"),Tt=document.getElementById("scroll-progress"),St=document.getElementById("mobile-module-badge"),Ue=document.getElementById("desktop-nav-rail"),Ce=document.getElementById("nav-pill-slider"),Lt=document.querySelectorAll(".nav-link"),Yt=document.querySelectorAll("section[data-module]");let we=null;function Qe(e,t=!1){if(!Ce||!Ue)return;if(!e){Ce.classList.remove("is-visible","is-hovering");return}const o=Ue.getBoundingClientRect(),a=e.getBoundingClientRect();if(o.width===0||a.width===0)return;const i=a.left-o.left;Ce.style.width=`${a.width.toFixed(1)}px`,Ce.style.transform=`translate3d(${i.toFixed(1)}px, 0, 0)`,Ce.classList.add("is-visible"),Ce.classList.toggle("is-hovering",t)}Ue&&de&&Ee&&(Lt.forEach(e=>{e.addEventListener("pointerenter",()=>Qe(e,e!==we))}),Ue.addEventListener("pointerleave",()=>Qe(we,!1))),window.addEventListener("resize",()=>{we&&Qe(we,!1)},{passive:!0});let st=Math.max(0,document.documentElement.scrollHeight-window.innerHeight);function Mt(){st=Math.max(0,document.documentElement.scrollHeight-window.innerHeight),rt()}window.addEventListener("resize",Mt,{passive:!0}),typeof ResizeObserver=="function"&&new ResizeObserver(Mt).observe(document.body);function rt(){const e=window.scrollY||document.documentElement.scrollTop,t=st>0?Math.min(1,Math.max(0,e/st)):0;Tt&&(Tt.style.transform=`scaleX(${t})`),Ft&&Ft.classList.toggle("is-scrolled",e>24)}window.addEventListener("scroll",rt,{passive:!0}),rt();const Xt=document.querySelectorAll("[data-mobile-nav]"),Pt=document.getElementById("telemetry-rail"),Jt=document.querySelectorAll("[data-rail-nav]"),Zt={intro:"00 · INÍCIO",thinking:"01 · SOBRE",works:"02 · PROJETOS",experience:"03 · ACTECH",academic:"04 · FORMAÇÃO",toolbox:"05 · STACK",principles:"06 · PRINCÍPIOS",outside:"07 · CAMPO",connect:"08 · CONTATO"};let Ke=0;const ea=new IntersectionObserver(e=>{e.forEach(t=>{if(!t.isIntersecting)return;const o=t.target.getAttribute("data-module"),a=t.target.id;St&&(St.textContent=Zt[a]||(o?o.replace(" // "," · "):"00")),we=null,Lt.forEach(i=>{const n=i.getAttribute("data-nav")===a;n&&(we=i),i.classList.toggle("text-limeTech",n),i.classList.toggle("text-muted",!n),n?i.setAttribute("aria-current","location"):i.removeAttribute("aria-current")}),Xt.forEach(i=>{const n=i.getAttribute("data-mobile-nav")===a;i.setAttribute("data-active",String(n)),n?i.setAttribute("aria-current","location"):i.removeAttribute("aria-current")}),Jt.forEach(i=>{const n=i.getAttribute("data-rail-nav")===a;i.setAttribute("data-active",String(n)),n?i.setAttribute("aria-current","location"):i.removeAttribute("aria-current")}),Pt&&Pt.classList.toggle("is-over-light",a==="outside"),Ke&&cancelAnimationFrame(Ke),Ke=requestAnimationFrame(()=>{Ke=0,Qe(we,!1)})})},{rootMargin:"-32% 0px -56% 0px",threshold:0});Yt.forEach(e=>ea.observe(e));function ta(e=document){const t=e.querySelectorAll(".reveal:not(.is-visible)");if(R){t.forEach(a=>a.classList.add("is-visible"));return}const o=new IntersectionObserver((a,i)=>{a.forEach(n=>{n.isIntersecting&&(n.target.classList.add("is-visible"),i.unobserve(n.target))})},{threshold:.08,rootMargin:"0px 0px -24px 0px"});t.forEach(a=>o.observe(a))}ta(),(function(){const e=document.getElementById("mission-metrics");if(!e)return;const t=Array.from(e.querySelectorAll("[data-count-to]"));if(!t.length)return;function o(a,i,n){return(i?String(Math.round(a)).padStart(i,"0"):String(Math.round(a)))+(n||"")}if(R){t.forEach(a=>{a.textContent=o(Number(a.getAttribute("data-count-to")),Number(a.getAttribute("data-count-pad"))||0,a.getAttribute("data-count-suffix")||"")});return}new IntersectionObserver((a,i)=>{if(!a[0].isIntersecting)return;i.disconnect();const n=performance.now(),s=900;function d(g){const y=Z((g-n)/s,0,1),T=Ut(y);t.forEach(A=>{const B=Number(A.getAttribute("data-count-to"))||0,M=Number(A.getAttribute("data-count-pad"))||0,q=A.getAttribute("data-count-suffix")||"";A.textContent=o(B*T,M,q)}),y<1&&requestAnimationFrame(d)}requestAnimationFrame(d)},{threshold:.2}).observe(e)})();const qe=document.getElementById("mobile-menu-btn"),ze=document.getElementById("mobile-drawer"),Dt=document.getElementById("icon-menu-open"),Ot=document.getElementById("icon-menu-close");function dt(e){!ze||!qe||(qe.setAttribute("aria-expanded",String(e)),ze.setAttribute("data-open",String(e)),ze.setAttribute("aria-hidden",String(!e)),Dt&&Dt.classList.toggle("hidden",e),Ot&&Ot.classList.toggle("hidden",!e),document.body.style.overflow=e?"hidden":"")}qe&&qe.addEventListener("click",()=>{dt(qe.getAttribute("aria-expanded")!=="true")}),document.querySelectorAll(".mobile-nav-link").forEach(e=>e.addEventListener("click",()=>dt(!1))),(function(){const e=document.getElementById("portrait-img"),t=document.getElementById("portrait-placeholder");!e||!t||e.addEventListener("error",()=>{e.classList.add("hidden"),t.classList.remove("hidden")})})();function aa(e=document){R||!de||!Ee||e.querySelectorAll(".spatial-tilt:not([data-tilt-bound])").forEach(t=>{t.setAttribute("data-tilt-bound","true");const o=Number(t.getAttribute("data-tilt-max"))||5,a=.075,i=.24,n={rx:0,ry:0,vx:0,vy:0,lift:0,vl:0,shx:50,shy:50},s={rx:0,ry:0,lift:0,shx:50,shy:50};let d=null,g=!1;function y(){g||(g=!0,t.style.transitionProperty="opacity, color, background-color, border-color, box-shadow",t.classList.add("is-tilting"))}function T(){g=!1,t.style.transform="",t.style.transitionProperty="",t.classList.remove("is-tilting")}function A(){if(n.vx+=(s.rx-n.rx)*a,n.vx*=1-i,n.rx+=n.vx,n.vy+=(s.ry-n.ry)*a,n.vy*=1-i,n.ry+=n.vy,n.vl+=(s.lift-n.lift)*a,n.vl*=1-i,n.lift+=n.vl,n.shx=yt(n.shx,s.shx,.18),n.shy=yt(n.shy,s.shy,.18),t.style.transform=`perspective(1000px) rotateX(${n.rx.toFixed(3)}deg) rotateY(${n.ry.toFixed(3)}deg) translateZ(${n.lift.toFixed(2)}px)`,t.style.setProperty("--sheen-x",`${n.shx.toFixed(1)}%`),t.style.setProperty("--sheen-y",`${n.shy.toFixed(1)}%`),Math.abs(s.rx-n.rx)<.01&&Math.abs(s.ry-n.ry)<.01&&Math.abs(n.vx)<.005&&Math.abs(n.vy)<.005&&Math.abs(s.lift-n.lift)<.02&&Math.abs(n.vl)<.01){s.rx===0&&s.ry===0&&s.lift===0&&(n.rx=n.ry=n.vx=n.vy=n.lift=n.vl=0,T()),d=null;return}d=requestAnimationFrame(A)}function B(){d||(d=requestAnimationFrame(A))}t.addEventListener("pointerenter",M=>{M.pointerType==="mouse"&&(y(),s.lift=6,t.style.setProperty("--sheen-o","1"),B())}),t.addEventListener("pointermove",M=>{if(M.pointerType!=="mouse")return;y();const q=t.getBoundingClientRect(),r=Z((M.clientX-q.left)/q.width,0,1),x=Z((M.clientY-q.top)/q.height,0,1);s.rx=-(x-.5)*o*2,s.ry=(r-.5)*o*2,s.lift=6,s.shx=r*100,s.shy=x*100,t.style.setProperty("--sheen-o","1"),B()}),t.addEventListener("pointerleave",()=>{s.rx=0,s.ry=0,s.lift=0,t.style.setProperty("--sheen-o","0"),B()})})}aa(),window.SpaceComputeJourney&&typeof window.SpaceComputeJourney.init=="function"&&window.SpaceComputeJourney.init({loadThree:wt,createLoop:De,bindVisibility:Oe,capDPR:Pe,freshCanvas:At,webglSupported:nt,dynImport:We,prefersReducedMotion:R,isFinePointer:de});function oa(e,t,o){if(!e||!t||!o)return;const a=e.getContext("2d");if(!a)return;t.classList.add("is-ready");let i=0,n=0,s=Pe(2),d=.5,g=.5,y=!1;function T(r=!1){if(!y&&!r)return;const x=o.getBoundingClientRect(),I=window.innerHeight||1;d=Z((I-x.top)/(I+x.height),0,1)}window.addEventListener("scroll",()=>T(!1),{passive:!0}),T(!0),g=d;function A(r,x,I){const k=Math.sin(r*4.4+x*2.6+I*.85)*46,C=Math.cos(r*8.6-x*4.2-I*.55)*23,z=Math.sin(r*3.1-x*5.2+Math.cos(r*2.4+I*.4)*1.4)*26,S=(1-Math.abs(Math.sin(r*2.9+x*3.5+I*.35)))*34;return(k+C+z+S)*(.42+x*.68)}function B(){const r=t.getBoundingClientRect();i=Math.max(300,r.width),n=Math.max(400,r.height),s=Pe(2),e.width=Math.floor(i*s),e.height=Math.floor(n*s),a.setTransform(s,0,0,s,0,0),M(0,16.7)}function M(r,x){a.clearRect(0,0,i,n);const I=1-Math.exp(-x*.006);g+=(d-g)*I;const k=i<768,C=k?16:24,z=k?24:38,S=R?.6:r*32e-5,U=.58+(g-.5)*.42,W=580,J=i*.5,H=n*(.64-(g-.5)*.08),w=i*1.44,F=1040,O=[];for(let v=0;v<C;v++){const m=[],f=v/(C-1),$=120+f*F;for(let P=0;P<z;P++){const D=P/(z-1)-.5,N=D*w,l=A(D,f,S),b=148-l,E=b*Math.cos(U)-$*Math.sin(U)*.19,c=$+b*Math.sin(U)*.16,u=W/Math.max(120,W+c);m.push({sx:J+N*u,sy:H+E*u,elev:l})}O.push(m)}for(let v=0;v<C;v++){const m=v%4===0,f=1-v/C,$=(m?.065:.035)+f*(m?.11:.075);a.strokeStyle=`rgba(16, 18, 16, ${$.toFixed(3)})`,a.lineWidth=m?1.25:.85,a.beginPath();const P=O[v];a.moveTo(P[0].sx,P[0].sy);for(let D=1;D<z-1;D++){const N=(P[D].sx+P[D+1].sx)*.5,l=(P[D].sy+P[D+1].sy)*.5;a.quadraticCurveTo(P[D].sx,P[D].sy,N,l)}a.lineTo(P[z-1].sx,P[z-1].sy),a.stroke()}a.lineWidth=.75;for(let v=0;v<z;v+=3){a.strokeStyle="rgba(16, 18, 16, 0.042)",a.beginPath(),a.moveTo(O[0][v].sx,O[0][v].sy);for(let m=1;m<C-1;m++){const f=(O[m][v].sx+O[m+1][v].sx)*.5,$=(O[m][v].sy+O[m+1][v].sy)*.5;a.quadraticCurveTo(O[m][v].sx,O[m][v].sy,f,$)}a.lineTo(O[C-1][v].sx,O[C-1][v].sy),a.stroke()}}const q=De((r,x)=>M(x,r));R?M(0,16.7):Oe(o,r=>{y=r,r?(T(!0),q.start()):q.stop()},"60px"),new ResizeObserver(B).observe(t),B()}const na=`
     uniform float uTime;
     varying vec2 vUv;
     varying float vElev;
@@ -1101,9 +67,7 @@
       vDepth = -mv.z;
       gl_Position = projectionMatrix * mv;
     }
-  `;
-
-  const TOPO_FS = `
+  `,ia=`
     uniform vec3 uInk;
     uniform vec3 uPaper;
     uniform vec2 uGridFreq;
@@ -1141,335 +105,10 @@
       if (finalAlpha < 0.004) discard;
       gl_FragColor = vec4(uInk, finalAlpha);
     }
-  `;
-
-  function initTopoWebGL(THREE, canvas, wrap, section) {
-    const small = wrap.clientWidth < 768 || !isFinePointer;
-    const lite = small || isLowSpec;
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: !isLowSpec,
-      alpha: true,
-      powerPreference: isLowSpec ? 'default' : 'high-performance'
-    });
-    renderer.setClearColor(0xEAE8E1, 0);
-    renderer.setPixelRatio(capDPR(isLowSpec ? 1.25 : small ? 1.5 : 1.75));
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 60);
-
-    const segX = lite ? 48 : 88;
-    const segZ = lite ? 34 : 58;
-    const geo = new THREE.PlaneGeometry(24, 18, segX, segZ);
-    geo.rotateX(-Math.PI / 2);
-
-    const uniforms = {
-      uTime: { value: prefersReducedMotion ? 1.2 : 0 },
-      uInk: { value: new THREE.Color(0x101210) },
-      uPaper: { value: new THREE.Color(0xEAE8E1) },
-      uGridFreq: { value: new THREE.Vector2(lite ? 22 : 34, lite ? 16 : 24) }
-    };
-
-    const mat = new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: TOPO_VS,
-      fragmentShader: TOPO_FS,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      extensions: { derivatives: true }
-    });
-
-    const terrain = new THREE.Mesh(geo, mat);
-    terrain.position.set(0, -1.55, 0);
-    scene.add(terrain);
-
-    let targetScroll = 0.5;
-    let smoothScroll = 0.5;
-    const ptr = { x: 0, y: 0, sx: 0, sy: 0 };
-
-    function updateScroll() {
-      const rect = section.getBoundingClientRect();
-      const vh = window.innerHeight || 1;
-      targetScroll = clamp((vh - rect.top) / (vh + rect.height), 0, 1);
-    }
-    window.addEventListener('scroll', updateScroll, { passive: true });
-    updateScroll();
-    smoothScroll = targetScroll;
-
-    function layout() {
-      const w = Math.max(300, wrap.clientWidth);
-      const h = Math.max(400, wrap.clientHeight);
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-    }
-
-    function applyCam(sp) {
-      // Camera pitch, altitude & gentle lateral arc coupled to section scroll progress
-      const pitchT = sp - 0.5;
-      const camY = 6.2 - pitchT * 2.4 + ptr.sy * 0.45;
-      const camZ = 10.6 + pitchT * 2.2;
-      const camX = ptr.sx * 1.1 + pitchT * 0.9;
-      camera.position.set(camX, camY, camZ);
-      camera.lookAt(ptr.sx * 0.25, -0.55 - pitchT * 0.85, -1.6);
-    }
-
-    function renderFrame(dt) {
-      const k = 1 - Math.exp(-dt * 0.0055);
-      smoothScroll += (targetScroll - smoothScroll) * k;
-      ptr.sx += (ptr.x - ptr.sx) * k;
-      ptr.sy += (ptr.y - ptr.sy) * k;
-      if (!prefersReducedMotion) {
-        uniforms.uTime.value += dt * 0.00028;
-      }
-      applyCam(smoothScroll);
-      renderer.render(scene, camera);
-    }
-
-    if (isFinePointer && !prefersReducedMotion) {
-      section.addEventListener('pointermove', (e) => {
-        if (e.pointerType !== 'mouse') return;
-        const r = section.getBoundingClientRect();
-        ptr.x = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2;
-        ptr.y = ((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2;
-      }, { passive: true });
-      section.addEventListener('pointerleave', () => { ptr.x = 0; ptr.y = 0; });
-    }
-
-    layout();
-    let topoAcc = 0;
-    const topoStepMs = isLowSpec ? 32 : 0;
-    const loop = createLoop((dt) => {
-      if (topoStepMs) {
-        topoAcc += dt;
-        if (topoAcc < topoStepMs) return;
-        const step = topoAcc;
-        topoAcc = 0;
-        renderFrame(step);
-        return;
-      }
-      renderFrame(dt);
-    });
-
-    if (prefersReducedMotion) {
-      applyCam(0.5);
-      renderer.render(scene, camera);
-    } else {
-      bindVisibility(section, (visible) => {
-        if (visible) {
-          updateScroll();
-          loop.start();
-        } else {
-          loop.stop();
-        }
-      }, '80px');
-    }
-
-    new ResizeObserver(() => {
-      layout();
-      if (prefersReducedMotion || !loop.running) {
-        applyCam(smoothScroll);
-        renderer.render(scene, camera);
-      }
-    }).observe(wrap);
-
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      loop.stop();
-    });
-
-    requestAnimationFrame(() => wrap.classList.add('is-ready', 'is-webgl'));
-  }
-
-  /* ==========================================================================
-     11c. TOPO DISPATCHER — WebGL first, Canvas 2D fallback
-     ========================================================================== */
-  (function initTopo3DCanvas() {
-    const canvas = document.getElementById('topo-3d-canvas');
-    const wrap = document.getElementById('topo-3d-wrap');
-    const section = document.getElementById('outside');
-    if (!canvas || !wrap || !section) return;
-
-    let bootStarted = false;
-    function bootTopo() {
-      if (bootStarted) return;
-      bootStarted = true;
-      let settled = false;
-      const fallback = (cv) => {
-        if (settled) return;
-        settled = true;
-        initTopo2DFallback(cv || canvas, wrap, section);
-      };
-      if (!webglSupported || !dynImport) { fallback(); return; }
-
-      const timeout = setTimeout(() => fallback(), 8000);
-      loadThree()
-        .then((THREE) => {
-          if (settled) return;
-          clearTimeout(timeout);
-          settled = true;
-          try {
-            initTopoWebGL(THREE, canvas, wrap, section);
-          } catch (err) {
-            console.warn('[topo] WebGL init failed — Canvas 2D fallback.', err);
-            settled = false;
-            fallback(freshCanvas(canvas));
-          }
-        })
-        .catch(() => {
-          clearTimeout(timeout);
-          fallback();
-        });
-    }
-
-    // Lazy-init WebGL context only when user scrolls near section 06 (saves startup GPU/CPU on weak laptops & mobile)
-    if ('IntersectionObserver' in window) {
-      const bootIO = new IntersectionObserver((entries, obs) => {
-        if (!entries[0].isIntersecting) return;
-        obs.disconnect();
-        bootTopo();
-      }, { rootMargin: '450px 0px' });
-      bootIO.observe(section);
-    } else {
-      bootTopo();
-    }
-  })();
-
-  /* ==========================================================================
-     12. HIGH-RESOLUTION HARDWARE SPECIMEN PHOTO STAGE (CLEAN STUDIO VIEW)
-     ========================================================================== */
-  function swapSpecimenImage(stageEl, imgEl, newSrc, newAlt) {
-    if (!imgEl || !stageEl) return;
-    if (stageEl._swapTimer) {
-      clearTimeout(stageEl._swapTimer);
-      stageEl._swapTimer = null;
-    }
-    const seq = (stageEl._swapSeq = (stageEl._swapSeq || 0) + 1);
-    if (prefersReducedMotion || imgEl.getAttribute('src') === newSrc) {
-      imgEl.src = newSrc;
-      imgEl.alt = newAlt;
-      imgEl.classList.remove('is-swapping');
-      return;
-    }
-
-    imgEl.classList.add('is-swapping');
-    stageEl._swapTimer = setTimeout(() => {
-      if (stageEl._swapSeq !== seq) return;
-      stageEl._swapTimer = null;
-      imgEl.src = newSrc;
-      imgEl.alt = newAlt;
-      requestAnimationFrame(() => {
-        if (stageEl._swapSeq !== seq) return;
-        imgEl.classList.remove('is-swapping');
-      });
-    }, 150);
-  }
-
-  /* ==========================================================================
-     12b. INTERACTIVE ACADEMIC RECORD (UFOP & IFMG EXPANDABLE MODULES)
-     ========================================================================== */
-  (function initAcademicRecord() {
-    const root = document.getElementById('academic-record');
-    if (!root) return;
-    const cards = Array.from(root.querySelectorAll('[data-acad-card]'));
-
-    function setCardState(card, expanded) {
-      card.setAttribute('data-expanded', String(expanded));
-      const btn = card.querySelector('[data-acad-toggle]');
-      const lbl = card.querySelector('.acad-toggle-label');
-      if (btn) btn.setAttribute('aria-expanded', String(expanded));
-      if (lbl) lbl.textContent = expanded ? 'Recolher −' : 'Detalhes +';
-    }
-
-    cards.forEach((card) => {
-      const btn = card.querySelector('[data-acad-toggle]');
-      if (btn) {
-        btn.addEventListener('click', () => {
-          const next = card.getAttribute('data-expanded') !== 'true';
-          setCardState(card, next);
-        });
-      }
-    });
-
-    // Acende os blocos do progresso curricular (4 concluídos + 5º em curso) ao entrar na viewport
-    const semWrap = root.querySelector('.acad-semesters');
-    if (semWrap) {
-      if (prefersReducedMotion) {
-        semWrap.classList.add('is-lit');
-      } else {
-        const io = new IntersectionObserver((entries, obs) => {
-          if (!entries[0].isIntersecting) return;
-          semWrap.classList.add('is-lit');
-          obs.disconnect();
-        }, { threshold: 0.25 });
-        io.observe(semWrap);
-      }
-    }
-  })();
-
-  /* ==========================================================================
-     13. CENTER-MODE CAROUSEL DE PROJETOS (PEEK EFFECT + PILL DOTS) + MODAL
-     ========================================================================== */
-  const modalEl = document.getElementById('case-modal');
-  const modalBody = document.getElementById('modal-scroll-body');
-  const modalIdxEl = document.getElementById('modal-project-index');
-  const modalCatEl = document.getElementById('modal-project-category');
-  const modalPrevBtn = document.getElementById('modal-prev-btn');
-  const modalNextBtn = document.getElementById('modal-next-btn');
-  const modalCloseBtn = document.getElementById('modal-close-btn');
-
-  let currentProjectIndex = 0;
-  let lastFocusedEl = null;
-
-  const CASE_THEMES = {
-    bigbag: {
-      accent: '#38BDF8',
-      border: 'rgba(56, 189, 248, 0.45)',
-      glow: 'rgba(56, 189, 248, 0.22)',
-      badgeBg: 'rgba(56, 189, 248, 0.10)'
-    },
-    fretefy: {
-      accent: '#F59E0B',
-      border: 'rgba(245, 158, 11, 0.45)',
-      glow: 'rgba(245, 158, 11, 0.22)',
-      badgeBg: 'rgba(245, 158, 11, 0.10)'
-    },
-    agrobit: {
-      accent: '#34D399',
-      border: 'rgba(52, 211, 153, 0.45)',
-      glow: 'rgba(52, 211, 153, 0.22)',
-      badgeBg: 'rgba(52, 211, 153, 0.10)'
-    },
-    iris: {
-      accent: '#C6F135',
-      border: 'rgba(198, 241, 53, 0.48)',
-      glow: 'rgba(198, 241, 53, 0.22)',
-      badgeBg: 'rgba(198, 241, 53, 0.09)'
-    }
-  };
-
-  /* Center-Mode Carousel com Peek Effect (Desktop ~80% / Mobile ~88%, gap 24px, Expanding Pill Dots) */
-  (function initProjectsCarousel() {
-    const carouselEl = document.getElementById('works-carousel');
-    const viewport = document.getElementById('works-carousel-viewport');
-    const track = document.getElementById('works-carousel-track');
-    const dotsWrap = document.getElementById('works-carousel-dots');
-    const prevBtn = document.getElementById('works-carousel-prev');
-    const nextBtn = document.getElementById('works-carousel-next');
-    const statusEl = document.getElementById('works-carousel-status');
-    if (!carouselEl || !viewport || !track || !dotsWrap || !PROJECTS.length) return;
-
-    function buildMobilePreviewHTML(p, th) {
-      const year = (p.period || '').split(' · ')[0];
-      let mediaInner = '';
-      if (p.id === 'iris') {
-        mediaInner = `
+  `;function sa(e,t,o,a){const i=o.clientWidth<768||!de,n=i||ye,s=new e.WebGLRenderer({canvas:t,antialias:!ye,alpha:!0,powerPreference:ye?"default":"high-performance"});s.setClearColor(15395041,0),s.setPixelRatio(Pe(ye?1.25:i?1.5:1.75));const d=new e.Scene,g=new e.PerspectiveCamera(42,1,.1,60),y=n?48:88,T=n?34:58,A=new e.PlaneGeometry(24,18,y,T);A.rotateX(-Math.PI/2);const B={uTime:{value:R?1.2:0},uInk:{value:new e.Color(1053200)},uPaper:{value:new e.Color(15395041)},uGridFreq:{value:new e.Vector2(n?22:34,n?16:24)}},M=new e.ShaderMaterial({uniforms:B,vertexShader:na,fragmentShader:ia,transparent:!0,depthWrite:!1,side:e.DoubleSide,extensions:{derivatives:!0}}),q=new e.Mesh(A,M);q.position.set(0,-1.55,0),d.add(q);let r=.5,x=.5,I=!1;const k={x:0,y:0,sx:0,sy:0};function C(w=!1){if(!I&&!w)return;const F=a.getBoundingClientRect(),O=window.innerHeight||1;r=Z((O-F.top)/(O+F.height),0,1)}window.addEventListener("scroll",()=>C(!1),{passive:!0}),C(!0),x=r;function z(){const w=Math.max(300,o.clientWidth),F=Math.max(400,o.clientHeight);s.setSize(w,F,!1),g.aspect=w/F,g.updateProjectionMatrix()}function S(w){const F=w-.5,O=6.2-F*2.4+k.sy*.45,v=10.6+F*2.2,m=k.sx*1.1+F*.9;g.position.set(m,O,v),g.lookAt(k.sx*.25,-.55-F*.85,-1.6)}function U(w){const F=1-Math.exp(-w*.0055);x+=(r-x)*F,k.sx+=(k.x-k.sx)*F,k.sy+=(k.y-k.sy)*F,R||(B.uTime.value+=w*28e-5),S(x),s.render(d,g)}de&&!R&&(a.addEventListener("pointermove",w=>{if(w.pointerType!=="mouse")return;const F=a.getBoundingClientRect();k.x=((w.clientX-F.left)/Math.max(1,F.width)-.5)*2,k.y=((w.clientY-F.top)/Math.max(1,F.height)-.5)*2},{passive:!0}),a.addEventListener("pointerleave",()=>{k.x=0,k.y=0})),z();let W=0;const J=ye?32:0,H=De(w=>{if(J){if(W+=w,W<J)return;const F=W;W=0,U(F);return}U(w)});R?(S(.5),s.render(d,g)):Oe(a,w=>{I=w,w?(C(!0),H.start()):H.stop()},"80px"),new ResizeObserver(()=>{z(),(R||!H.running)&&(S(x),s.render(d,g))}).observe(o),t.addEventListener("webglcontextlost",w=>{w.preventDefault(),H.stop()}),requestAnimationFrame(()=>o.classList.add("is-ready","is-webgl"))}(function(){const e=document.getElementById("topo-3d-canvas"),t=document.getElementById("topo-3d-wrap"),o=document.getElementById("outside");if(!e||!t||!o)return;let a=!1;function i(){if(a)return;a=!0;let n=!1;const s=g=>{n||(n=!0,oa(g||e,t,o))};if(!nt||!We){s();return}const d=setTimeout(()=>s(),8e3);wt().then(g=>{if(!n){clearTimeout(d),n=!0;try{sa(g,e,t,o)}catch(y){console.warn("[topo] WebGL init failed — Canvas 2D fallback.",y),n=!1,s(At(e))}}}).catch(()=>{clearTimeout(d),s()})}"IntersectionObserver"in window?new IntersectionObserver((n,s)=>{n[0].isIntersecting&&(s.disconnect(),i())},{rootMargin:"450px 0px"}).observe(o):i()})();function jt(e,t,o,a,i,n){if(!t||!e)return;e._swapTimer&&(clearTimeout(e._swapTimer),e._swapTimer=null);const s=e._swapSeq=(e._swapSeq||0)+1;if(R||t.getAttribute("src")===o){t.src=o,t.alt=a,i&&n&&(t.width=i,t.height=n),t.classList.remove("is-swapping");return}t.classList.add("is-swapping"),e._swapTimer=setTimeout(()=>{e._swapSeq===s&&(e._swapTimer=null,t.src=o,t.alt=a,i&&n&&(t.width=i,t.height=n),requestAnimationFrame(()=>{e._swapSeq===s&&t.classList.remove("is-swapping")}))},150)}(function(){const e=document.getElementById("academic-record");if(!e)return;const t=Array.from(e.querySelectorAll("[data-acad-card]"));function o(i,n){i.setAttribute("data-expanded",String(n));const s=i.querySelector("[data-acad-toggle]"),d=i.querySelector(".acad-toggle-label");s&&s.setAttribute("aria-expanded",String(n)),d&&(d.textContent=n?"Recolher −":"Detalhes +")}t.forEach(i=>{const n=i.querySelector("[data-acad-toggle]");n&&n.addEventListener("click",()=>{const s=i.getAttribute("data-expanded")!=="true";o(i,s)})});const a=e.querySelector(".acad-semesters");a&&(R?a.classList.add("is-lit"):new IntersectionObserver((i,n)=>{i[0].isIntersecting&&(a.classList.add("is-lit"),n.disconnect())},{threshold:.25}).observe(a))})();const ue=document.getElementById("case-modal"),Ae=document.getElementById("modal-scroll-body"),Rt=document.getElementById("modal-project-index"),ra=document.getElementById("modal-project-category"),lt=document.getElementById("modal-prev-btn"),ct=document.getElementById("modal-next-btn"),qt=document.getElementById("modal-close-btn");let me=0,Ye=null;const pt={bigbag:{accent:"#38BDF8",border:"rgba(56, 189, 248, 0.45)",glow:"rgba(56, 189, 248, 0.22)",badgeBg:"rgba(56, 189, 248, 0.10)"},fretefy:{accent:"#F59E0B",border:"rgba(245, 158, 11, 0.45)",glow:"rgba(245, 158, 11, 0.22)",badgeBg:"rgba(245, 158, 11, 0.10)"},agrobit:{accent:"#34D399",border:"rgba(52, 211, 153, 0.45)",glow:"rgba(52, 211, 153, 0.22)",badgeBg:"rgba(52, 211, 153, 0.10)"},iris:{accent:"#C6F135",border:"rgba(198, 241, 53, 0.48)",glow:"rgba(198, 241, 53, 0.22)",badgeBg:"rgba(198, 241, 53, 0.09)"}};(function(){const e=document.getElementById("works-carousel"),t=document.getElementById("works-carousel-viewport"),o=document.getElementById("works-carousel-track"),a=document.getElementById("works-carousel-dots"),i=document.getElementById("works-carousel-prev"),n=document.getElementById("works-carousel-next"),s=document.getElementById("works-carousel-status");if(!e||!t||!o||!a||!Q.length)return;function d(l,b){const E=(l.period||"").split(" · ")[0];let c="";return l.id==="iris"?c=`
           <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-limeTech/35 bg-[#EEEDE7] flex items-center justify-center p-2">
-            <img src="assets/bit-2.jpg?v=20261124a" alt="Protótipo Bit II do Projeto Íris" loading="lazy" decoding="async" draggable="false" class="max-h-full max-w-full object-contain mix-blend-multiply select-none" />
-          </div>`;
-      } else if (p.id === 'bigbag') {
-        mediaInner = `
+            <img src="assets/bit-2.webp?v=20261130b" alt="Protótipo Bit II do Projeto Íris" width="1107" height="843" loading="lazy" decoding="async" draggable="false" class="max-h-full max-w-full object-contain mix-blend-multiply select-none" />
+          </div>`:l.id==="bigbag"?c=`
           <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#38BDF8]/35 bg-[#081310] p-1.5 flex flex-col">
             <div class="w-full h-full rounded-[9px] overflow-hidden border border-white/15 bg-[#0C1915] flex flex-col shadow-lg">
               <div class="h-4 px-2 bg-[#0C1915] border-b border-white/10 flex items-center justify-between shrink-0">
@@ -1482,12 +121,10 @@
                 <span class="font-mono text-[7px] text-[#34D399]">● REAL</span>
               </div>
               <div class="flex-1 overflow-hidden bg-white">
-                <img src="assets/bigbag-real.png?v=20261129a" alt="Print real da aplicação web de Triagem de Big Bags com dados sensíveis anonimizados" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-left-top select-none" />
+                <img src="assets/bigbag-real.webp?v=20261130b" alt="Print real da aplicação web de Triagem de Big Bags com dados sensíveis anonimizados" width="914" height="508" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-left-top select-none" />
               </div>
             </div>
-          </div>`;
-      } else {
-        mediaInner = `
+          </div>`:c=`
           <div class="relative w-full h-[154px] rounded-[14px] overflow-hidden border border-[#F59E0B]/35 bg-[#100D08] p-1.5 flex flex-col">
             <div class="w-full h-full rounded-[9px] overflow-hidden border border-white/15 bg-[#131C24] flex flex-col shadow-lg">
               <div class="h-4 px-2 bg-[#131C24] border-b border-white/10 flex items-center justify-between shrink-0">
@@ -1500,27 +137,20 @@
                 <span class="font-mono text-[7px] text-[#F59E0B]">● REAL</span>
               </div>
               <div class="flex-1 overflow-hidden bg-white">
-                <img src="assets/fretefy-real.jpg?v=20261129b" alt="Print real do painel operacional de carregamento Fretefy com dados confidenciais anonimizados" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-top select-none" />
+                <img src="assets/fretefy-real.webp?v=20261130b" alt="Print real do painel operacional de carregamento Fretefy com dados confidenciais anonimizados" width="1024" height="668" loading="lazy" decoding="async" draggable="false" class="w-full h-full object-cover object-top select-none" />
               </div>
             </div>
-          </div>`;
-      }
-      return `
+          </div>`,`
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-wider">
             <div class="flex items-center gap-1.5 min-w-0">
-              <span class="px-1.5 py-0.5 rounded font-semibold text-[#050606] leading-none shrink-0" style="background:${th.accent};">${p.index}</span>
-              <span class="font-semibold truncate" style="color:${th.accent};">${p.shortTag}</span>
+              <span class="px-1.5 py-0.5 rounded font-semibold text-[#050606] leading-none shrink-0" style="background:${b.accent};">${l.index}</span>
+              <span class="font-semibold truncate" style="color:${b.accent};">${l.shortTag}</span>
             </div>
-            <span class="text-muted shrink-0">${year}</span>
+            <span class="text-muted shrink-0">${E}</span>
           </div>
-          ${mediaInner}
-        </div>`;
-    }
-
-    function buildInteractiveLabHTML(p) {
-      if (p.id === 'iris') {
-        return `
+          ${c}
+        </div>`}function g(l){return l.id==="iris"?`
           <div class="h-full flex flex-col gap-3">
             <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
               <span class="text-limeTech flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span>LABORATÓRIO HARDWARE · BIT I ↔ BIT II</span>
@@ -1533,7 +163,7 @@
               <span class="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 reticle-bl"></span>
               <span class="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 reticle-br"></span>
               <div class="w-full h-full flex items-center justify-center">
-                <img data-deck-iris-img src="assets/bit-2.jpg?v=20261124a" alt="Protótipo Bit II do Projeto Íris" loading="lazy" decoding="async" draggable="false" class="specimen-img max-h-[310px] max-w-[92%] object-contain select-none" />
+                <img data-deck-iris-img src="assets/bit-2.webp?v=20261130b" alt="Protótipo Bit II do Projeto Íris" width="1107" height="843" loading="lazy" decoding="async" draggable="false" class="specimen-img max-h-[310px] max-w-[92%] object-contain select-none" />
               </div>
               <div class="absolute bottom-2.5 left-3 z-20 inline-flex p-0.5 rounded-lg bg-carbon/95 border hairline-dark font-mono text-[10px]">
                 <button type="button" data-deck-bit="bit1" class="px-2.5 py-1 rounded-md text-muted hover:text-ink transition-colors cursor-pointer">Bit I · REV.01</button>
@@ -1544,11 +174,7 @@
               <span>REV.02 · Portátil e offline com Arduino Nano, 2 baterias e recarga embarcada</span>
               <span class="text-limeTech shrink-0">V OLIMPÍADA IFMG</span>
             </div>
-          </div>`;
-      }
-
-      if (p.id === 'bigbag') {
-        return `
+          </div>`:l.id==="bigbag"?`
           <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#070A0D] border border-[#38BDF8]/30 p-3.5 lg:p-4">
             <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
               <span class="text-[#38BDF8] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] acad-node-pulse"></span>APLICAÇÃO REAL · BIG BAGS</span>
@@ -1567,8 +193,10 @@
                   <span class="font-mono text-[8px] text-[#34D399] uppercase tracking-wider shrink-0">● EM PRODUÇÃO</span>
                 </div>
                 <img
-                  src="assets/bigbag-real.png?v=20261129a"
+                  src="assets/bigbag-real.webp?v=20261130b"
                   alt="Print real da aplicação web de Triagem de Big Bags com dados confidenciais anonimizados"
+                  width="914"
+                  height="508"
                   loading="lazy"
                   decoding="async"
                   draggable="false"
@@ -1581,10 +209,7 @@
               <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
               <span class="text-[#38BDF8] shrink-0">FIREBASE · R2 · IA</span>
             </div>
-          </div>`;
-      }
-
-      return `
+          </div>`:`
         <div class="h-full flex flex-col justify-between gap-3 rounded-2xl bg-[#0B0907] border border-[#F59E0B]/30 p-3.5 lg:p-4">
           <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
             <span class="text-[#F59E0B] flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] acad-node-pulse"></span>PAINEL REAL · FRETEFY</span>
@@ -1603,8 +228,10 @@
                 <span class="font-mono text-[8px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
               </div>
               <img
-                src="assets/fretefy-real.jpg?v=20261129b"
+                src="assets/fretefy-real.webp?v=20261130b"
                 alt="Print real do painel operacional de carregamento Fretefy gerado em Excel e Power Query com dados confidenciais anonimizados"
+                width="1024"
+                height="668"
                 loading="lazy"
                 decoding="async"
                 draggable="false"
@@ -1617,96 +244,51 @@
             <span class="truncate">Print real em operação · dados confidenciais anonimizados</span>
             <span class="text-limeTech font-semibold shrink-0">TPV &lt; 5 MIN</span>
           </div>
-        </div>`;
-    }
-
-    function bindSlideLabs(slideEl, p) {
-      if (p.id === 'iris') {
-        const st = slideEl.querySelector('[data-deck-iris-stage]');
-        const img = slideEl.querySelector('[data-deck-iris-img]');
-        const cap = slideEl.querySelector('[data-deck-iris-caption]');
-        const tag = slideEl.querySelector('[data-deck-iris-tag]');
-        const btns = slideEl.querySelectorAll('[data-deck-bit]');
-        btns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const key = btn.getAttribute('data-deck-bit');
-            const spec = HARDWARE_SPECS[key];
-            if (!spec || !st || !img) return;
-            st.setAttribute('data-current-bit', key);
-            swapSpecimenImage(st, img, spec.src, spec.alt);
-            if (tag) tag.textContent = key === 'bit1' ? 'ALIMENTAÇÃO EXTERNA' : 'PORTÁTIL · 2 BATERIAS';
-            if (cap) {
-              cap.innerHTML = key === 'bit1'
-                ? '<span>REV.01 · Processamento dedicado em Arduino Uno + shield em fenolite com alimentação externa</span><span class="text-limeTech shrink-0">IFMG OP</span>'
-                : '<span>REV.02 · Portátil e offline com Arduino Nano, 2 baterias e recarga embarcada</span><span class="text-limeTech shrink-0">V OLIMPÍADA IFMG</span>';
-            }
-            btns.forEach((b) => {
-              const on = b.getAttribute('data-deck-bit') === key;
-              b.className = on
-                ? 'px-2.5 py-1 rounded-md bg-limeTech text-inkDark font-semibold transition-colors cursor-pointer'
-                : 'px-2.5 py-1 rounded-md text-muted hover:text-ink transition-colors cursor-pointer';
-            });
-          });
-        });
-      }
-    }
-
-    function buildSlideHTML(realIdx, trackIdx, isClone) {
-      const p = PROJECTS[realIdx];
-      const th = CASE_THEMES[p.id] || {
-        accent: '#C6F135',
-        border: 'rgba(198, 241, 53, 0.48)',
-        glow: 'rgba(198, 241, 53, 0.22)',
-        badgeBg: 'rgba(198, 241, 53, 0.09)'
-      };
-      const totalPadded = String(PROJECTS.length).padStart(2, '0');
-      const isInitialActive = trackIdx === 1;
-
-      return `
+        </div>`}function y(l,b){if(b.id==="iris"){const E=l.querySelector("[data-deck-iris-stage]"),c=l.querySelector("[data-deck-iris-img]"),u=l.querySelector("[data-deck-iris-caption]"),L=l.querySelector("[data-deck-iris-tag]"),j=l.querySelectorAll("[data-deck-bit]");j.forEach(K=>{K.addEventListener("click",()=>{const ee=K.getAttribute("data-deck-bit"),ne=kt[ee];!ne||!E||!c||(E.setAttribute("data-current-bit",ee),jt(E,c,ne.src,ne.alt,ne.w,ne.h),L&&(L.textContent=ee==="bit1"?"ALIMENTAÇÃO EXTERNA":"PORTÁTIL · 2 BATERIAS"),u&&(u.innerHTML=ee==="bit1"?'<span>REV.01 · Processamento dedicado em Arduino Uno + shield em fenolite com alimentação externa</span><span class="text-limeTech shrink-0">IFMG OP</span>':'<span>REV.02 · Portátil e offline com Arduino Nano, 2 baterias e recarga embarcada</span><span class="text-limeTech shrink-0">V OLIMPÍADA IFMG</span>'),j.forEach(re=>{const ae=re.getAttribute("data-deck-bit")===ee;re.className=ae?"px-2.5 py-1 rounded-md bg-limeTech text-inkDark font-semibold transition-colors cursor-pointer":"px-2.5 py-1 rounded-md text-muted hover:text-ink transition-colors cursor-pointer"}))})})}}function T(l,b,E){const c=Q[l],u=pt[c.id]||{accent:"#C6F135",border:"rgba(198, 241, 53, 0.48)",glow:"rgba(198, 241, 53, 0.22)",badgeBg:"rgba(198, 241, 53, 0.09)"},L=String(Q.length).padStart(2,"0"),j=b===1;return`
         <article
           class="works-slide"
-          data-track-idx="${trackIdx}"
-          data-real-idx="${realIdx}"
-          data-clone="${isClone}"
-          data-active="${isInitialActive}"
-          ${isClone ? 'aria-hidden="true"' : `role="tabpanel" aria-label="Projeto ${p.index} de ${totalPadded}: ${p.name}"`}
-          style="--case-accent:${th.accent}; --stage-border:${th.border}; --stage-glow:${th.glow};"
+          data-track-idx="${b}"
+          data-real-idx="${l}"
+          data-clone="${E}"
+          data-active="${j}"
+          ${E?'aria-hidden="true"':`role="tabpanel" aria-label="Projeto ${c.index} de ${L}: ${c.name}"`}
+          style="--case-accent:${u.accent}; --stage-border:${u.border}; --stage-glow:${u.glow};"
         >
           <div class="works-slide-card">
             <!-- Camada clicável nos slides laterais ("peek") para centralizá-los ao clicar -->
             <button
               type="button"
               class="works-slide-peek-shield"
-              data-peek-track-idx="${trackIdx}"
-              tabindex="${isInitialActive ? '-1' : '0'}"
-              aria-label="Centralizar projeto ${p.name}"
+              data-peek-track-idx="${b}"
+              tabindex="${j?"-1":"0"}"
+              aria-label="Centralizar projeto ${c.name}"
             ></button>
 
             <!-- MOBILE (<768px): Card vertical compacto cabendo em 1 tela com Expanding Pill Dots -->
             <div class="md:hidden flex flex-col justify-between h-full p-3.5 gap-2.5">
               <div class="space-y-2.5">
-                ${buildMobilePreviewHTML(p, th)}
+                ${d(c,u)}
 
                 <div class="space-y-1">
-                  <h3 class="font-display text-[1.08rem] font-extrabold text-ink tracking-tight leading-snug">${p.name}</h3>
-                  <p class="text-[12px] text-ink/80 leading-snug">${p.cardSummary}</p>
+                  <h3 class="font-display text-[1.08rem] font-extrabold text-ink tracking-tight leading-snug">${c.name}</h3>
+                  <p class="text-[12px] text-ink/80 leading-snug">${c.cardSummary}</p>
                 </div>
 
-                <div class="p-2.5 rounded-r-xl border-l-2 space-y-0.5" style="background:${th.badgeBg}; border-left-color:${th.accent};">
-                  <div class="font-mono text-[9px] font-semibold uppercase tracking-widest" style="color:${th.accent};">${p.resultLabel}</div>
-                  <p class="text-[11.5px] text-ink/95 leading-snug">${p.cardResult}</p>
+                <div class="p-2.5 rounded-r-xl border-l-2 space-y-0.5" style="background:${u.badgeBg}; border-left-color:${u.accent};">
+                  <div class="font-mono text-[9px] font-semibold uppercase tracking-widest" style="color:${u.accent};">${c.resultLabel}</div>
+                  <p class="text-[11.5px] text-ink/95 leading-snug">${c.cardResult}</p>
                 </div>
               </div>
 
               <div class="pt-2.5 border-t hairline-dark space-y-2.5">
                 <div class="flex flex-wrap gap-1 font-mono text-[9px] text-ink/80">
-                  ${p.stack.slice(0, 3).map((t) => `<span class="px-2 py-0.5 rounded bg-white/[0.06]">${t}</span>`).join('')}
+                  ${c.stack.slice(0,3).map(K=>`<span class="px-2 py-0.5 rounded bg-white/[0.06]">${K}</span>`).join("")}
                 </div>
                 <button
                   type="button"
-                  data-open-project="${realIdx}"
+                  data-open-project="${l}"
                   class="min-h-[42px] w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-wider text-[#050606] cursor-pointer"
-                  style="background:${th.accent};"
+                  style="background:${u.accent};"
                 >
                   <span>Abrir dossiê completo</span>
                   <span aria-hidden="true">↗</span>
@@ -1717,56 +299,56 @@
             <!-- DESKTOP/TABLET (>=768px): Palco rico 12 colunas com micro-lab vivo (~80% largura + peek lateral) -->
             <div class="hidden md:grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 p-5 lg:p-7 items-stretch h-full">
               <div class="lg:col-span-7 flex flex-col">
-                ${buildInteractiveLabHTML(p)}
+                ${g(c)}
               </div>
 
               <div class="lg:col-span-5 flex flex-col justify-between gap-4">
                 <div class="space-y-3.5">
                   <div class="flex items-center justify-between gap-3 font-mono text-[10.5px] uppercase tracking-widest">
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="px-2 py-0.5 rounded font-semibold text-[#050606] shrink-0" style="background:${th.accent};">CASE ${p.index} / ${totalPadded}</span>
-                      <span class="text-muted truncate">${p.period}</span>
+                      <span class="px-2 py-0.5 rounded font-semibold text-[#050606] shrink-0" style="background:${u.accent};">CASE ${c.index} / ${L}</span>
+                      <span class="text-muted truncate">${c.period}</span>
                     </div>
-                    <span class="font-mono text-[9.5px] uppercase tracking-wider shrink-0" style="color:${th.accent};">${p.shortTag}</span>
+                    <span class="font-mono text-[9.5px] uppercase tracking-wider shrink-0" style="color:${u.accent};">${c.shortTag}</span>
                   </div>
 
                   <div class="space-y-1.5">
-                    <h3 class="font-display text-2xl lg:text-[1.92rem] font-extrabold text-ink tracking-tight leading-[1.06]">${p.name}</h3>
-                    <p class="text-[13.5px] text-ink/80 leading-relaxed">${p.summary}</p>
+                    <h3 class="font-display text-2xl lg:text-[1.92rem] font-extrabold text-ink tracking-tight leading-[1.06]">${c.name}</h3>
+                    <p class="text-[13.5px] text-ink/80 leading-relaxed">${c.summary}</p>
                   </div>
 
                   <div class="grid grid-cols-3 divide-x divide-white/10 border-y hairline-dark py-2.5">
-                    ${(p.highlights || []).map((h, hi) => `
-                      <div class="${hi === 0 ? 'pr-3' : hi === 2 ? 'pl-3' : 'px-3'} space-y-0.5 min-w-0">
-                        <div class="font-mono text-[9px] uppercase tracking-wider text-muted truncate">${h.k}</div>
-                        <div class="font-sans text-xs font-bold text-ink leading-snug">${h.v}</div>
-                      </div>`).join('')}
+                    ${(c.highlights||[]).map((K,ee)=>`
+                      <div class="${ee===0?"pr-3":ee===2?"pl-3":"px-3"} space-y-0.5 min-w-0">
+                        <div class="font-mono text-[9px] uppercase tracking-wider text-muted truncate">${K.k}</div>
+                        <div class="font-sans text-xs font-bold text-ink leading-snug">${K.v}</div>
+                      </div>`).join("")}
                   </div>
 
                   <div class="space-y-2.5">
                     <div class="pl-3 border-l border-white/15 space-y-0.5">
                       <div class="font-mono text-[9px] uppercase tracking-widest text-muted">ANTES</div>
-                      <p class="text-xs text-ink/72 leading-relaxed">${p.before}</p>
+                      <p class="text-xs text-ink/[0.72] leading-relaxed">${c.before}</p>
                     </div>
-                    <div class="p-3 rounded-r-xl border-l-2 space-y-1" style="background:${th.badgeBg}; border-left-color:${th.accent};">
-                      <div class="font-mono text-[9.5px] font-semibold uppercase tracking-widest" style="color:${th.accent};">DEPOIS // ${p.resultLabel.replace(' //', '')}</div>
-                      <p class="text-xs text-ink/95 leading-relaxed">${p.after}</p>
+                    <div class="p-3 rounded-r-xl border-l-2 space-y-1" style="background:${u.badgeBg}; border-left-color:${u.accent};">
+                      <div class="font-mono text-[9.5px] font-semibold uppercase tracking-widest" style="color:${u.accent};">DEPOIS // ${c.resultLabel.replace(" //","")}</div>
+                      <p class="text-xs text-ink/95 leading-relaxed">${c.after}</p>
                     </div>
                   </div>
                 </div>
 
                 <div class="pt-3.5 border-t hairline-dark space-y-3">
                   <div class="flex flex-wrap gap-1.5 font-mono text-[10px] text-ink/80">
-                    ${p.stack.map((t) => `<span class="px-2 py-0.5 rounded bg-white/[0.05]">${t}</span>`).join('')}
+                    ${c.stack.map(K=>`<span class="px-2 py-0.5 rounded bg-white/[0.05]">${K}</span>`).join("")}
                   </div>
 
                   <div class="flex flex-wrap items-center justify-between gap-3">
-                    <span class="font-mono text-[10px] uppercase tracking-wider text-muted">${p.roleShort}</span>
+                    <span class="font-mono text-[10px] uppercase tracking-wider text-muted">${c.roleShort}</span>
                     <button
                       type="button"
-                      data-open-project="${realIdx}"
+                      data-open-project="${l}"
                       class="min-h-[42px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-mono text-[11px] font-semibold uppercase tracking-wider text-[#050606] transition-transform hover:-translate-y-0.5 cursor-pointer"
-                      style="background:${th.accent};"
+                      style="background:${u.accent};"
                     >
                       <span>Abrir dossiê completo</span>
                       <span aria-hidden="true">↗</span>
@@ -1776,548 +358,35 @@
               </div>
             </div>
           </div>
-        </article>`;
-    }
-
-    // Monta trilha cíclica contínua: [Clone último, 0, 1, 2, 3, Clone primeiro]
-    const N = PROJECTS.length;
-    const trackOrder = [
-      { realIdx: N - 1, isClone: true },
-      ...PROJECTS.map((_, idx) => ({ realIdx: idx, isClone: false })),
-      { realIdx: 0, isClone: true }
-    ];
-
-    track.innerHTML = trackOrder.map((entry, tIdx) => buildSlideHTML(entry.realIdx, tIdx, entry.isClone)).join('');
-    const slideEls = Array.from(track.querySelectorAll('.works-slide'));
-
-    // Liga micro-labs internos em cada slide (incluindo clones para consistência visual)
-    slideEls.forEach((sEl, tIdx) => {
-      bindSlideLabs(sEl, PROJECTS[trackOrder[tIdx].realIdx]);
-    });
-
-    // Renderiza Expanding Pill Dots
-    dotsWrap.innerHTML = PROJECTS.map((p, idx) => {
-      const th = CASE_THEMES[p.id] || { accent: '#C6F135', glow: 'rgba(198,241,53,0.35)' };
-      return `
+        </article>`}const A=Q.length,B=[{realIdx:A-1,isClone:!0},...Q.map((l,b)=>({realIdx:b,isClone:!1})),{realIdx:0,isClone:!0}];o.innerHTML=B.map((l,b)=>T(l.realIdx,b,l.isClone)).join("");const M=Array.from(o.querySelectorAll(".works-slide"));M.forEach((l,b)=>{y(l,Q[B[b].realIdx])}),a.innerHTML=Q.map((l,b)=>{const E=pt[l.id]||{accent:"#C6F135",glow:"rgba(198,241,53,0.35)"};return`
         <button
           type="button"
           role="tab"
-          aria-selected="${idx === 0}"
-          aria-label="Ir para projeto ${p.index}: ${p.name}"
-          data-pill-idx="${idx}"
+          aria-selected="${b===0}"
+          aria-label="Ir para projeto ${l.index}: ${l.name}"
+          data-pill-idx="${b}"
           class="works-pill-dot"
-          style="--pill-accent:${th.accent}; --pill-glow:${th.glow};"
+          style="--pill-accent:${E.accent}; --pill-glow:${E.glow};"
         >
           <span class="works-pill-dot-bar" aria-hidden="true"></span>
-        </button>`;
-    }).join('');
-    const dotBtns = Array.from(dotsWrap.querySelectorAll('[data-pill-idx]'));
-
-    let trackIdx = 1; // Começa centralizado no Case 01 (Projeto Íris)
-    let wrapTimer = null;
-    let justDragged = false;
-
-    function realIdxFromTrack(tIdx) {
-      if (tIdx <= 0) return N - 1;
-      if (tIdx >= N + 1) return 0;
-      return tIdx - 1;
-    }
-
-    function getOffsetForTrackIdx(tIdx) {
-      const vpW = viewport.clientWidth;
-      const slideEl = slideEls[tIdx];
-      if (!slideEl || !vpW) return 0;
-      return (vpW - slideEl.offsetWidth) / 2 - slideEl.offsetLeft;
-    }
-
-    function syncIndicators(rIdx) {
-      const p = PROJECTS[rIdx];
-      const th = CASE_THEMES[p.id] || { accent: '#C6F135', glow: 'rgba(198,241,53,0.22)' };
-      carouselEl.style.setProperty('--active-accent', th.accent);
-      carouselEl.style.setProperty('--active-glow', th.glow);
-
-      dotBtns.forEach((btn, idx) => {
-        btn.setAttribute('aria-selected', String(idx === rIdx));
-      });
-
-      if (statusEl) {
-        const totalPadded = String(N).padStart(2, '0');
-        statusEl.textContent = `${p.index} / ${totalPadded} · ${p.name.toUpperCase()}`;
-      }
-    }
-
-    function syncActiveSlideAttributes(tIdx, silentJump = false) {
-      slideEls.forEach((el, idx) => {
-        const isOn = idx === tIdx;
-        if (silentJump) el.classList.add('is-jumping');
-        el.setAttribute('data-active', String(isOn));
-        const shield = el.querySelector('.works-slide-peek-shield');
-        if (shield) shield.setAttribute('tabindex', isOn ? '-1' : '0');
-      });
-      if (silentJump) {
-        void track.offsetWidth;
-        slideEls.forEach((el) => el.classList.remove('is-jumping'));
-      }
-    }
-
-    function normalizeCloneIfNeeded() {
-      if (trackIdx !== 0 && trackIdx !== N + 1) return false;
-      const targetRealTrack = trackIdx === 0 ? N : 1;
-      track.classList.add('is-jumping');
-      trackIdx = targetRealTrack;
-      syncActiveSlideAttributes(trackIdx, true);
-      track.style.transform = `translate3d(${getOffsetForTrackIdx(trackIdx)}px, 0, 0)`;
-      void track.offsetWidth;
-      track.classList.remove('is-jumping');
-      return true;
-    }
-
-    function goToTrackIdx(nextTrackIdx, animate = true) {
-      if (wrapTimer) {
-        clearTimeout(wrapTimer);
-        wrapTimer = null;
-      }
-
-      const clamped = Math.max(0, Math.min(N + 1, nextTrackIdx));
-      trackIdx = clamped;
-      const rIdx = realIdxFromTrack(trackIdx);
-
-      if (!animate || prefersReducedMotion) {
-        track.classList.add('is-jumping');
-        syncActiveSlideAttributes(trackIdx, true);
-        track.style.transform = `translate3d(${getOffsetForTrackIdx(trackIdx)}px, 0, 0)`;
-        void track.offsetWidth;
-        track.classList.remove('is-jumping');
-        syncIndicators(rIdx);
-        normalizeCloneIfNeeded();
-        return;
-      }
-
-      syncActiveSlideAttributes(trackIdx, false);
-      syncIndicators(rIdx);
-      track.style.transform = `translate3d(${getOffsetForTrackIdx(trackIdx)}px, 0, 0)`;
-
-      if (trackIdx === 0 || trackIdx === N + 1) {
-        wrapTimer = setTimeout(() => {
-          wrapTimer = null;
-          normalizeCloneIfNeeded();
-        }, 650);
-      }
-    }
-
-    function stepCarousel(delta) {
-      if (trackIdx === 0 || trackIdx === N + 1) {
-        normalizeCloneIfNeeded();
-      }
-      goToTrackIdx(trackIdx + delta, true);
-    }
-
-    track.addEventListener('transitionend', (e) => {
-      if (e.target !== track || e.propertyName !== 'transform') return;
-      if (trackIdx === 0 || trackIdx === N + 1) {
-        if (wrapTimer) {
-          clearTimeout(wrapTimer);
-          wrapTimer = null;
-        }
-        normalizeCloneIfNeeded();
-      }
-    });
-
-    // Clique nos slides laterais ("peek")
-    track.addEventListener('click', (e) => {
-      const shield = e.target.closest('[data-peek-track-idx]');
-      if (!shield) return;
-      if (justDragged) {
-        e.preventDefault();
-        return;
-      }
-      const targetIdx = Number(shield.getAttribute('data-peek-track-idx'));
-      if (!Number.isNaN(targetIdx) && targetIdx !== trackIdx) {
-        goToTrackIdx(targetIdx, true);
-      }
-    });
-
-    // Expanding Pill Dots
-    dotBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const targetReal = Number(btn.getAttribute('data-pill-idx'));
-        if (trackIdx === 0 || trackIdx === N + 1) normalizeCloneIfNeeded();
-        goToTrackIdx(targetReal + 1, true);
-      });
-    });
-
-    // Botões ← / →
-    prevBtn?.addEventListener('click', () => stepCarousel(-1));
-    nextBtn?.addEventListener('click', () => stepCarousel(1));
-
-    // Navegação por teclado (ArrowLeft / ArrowRight)
-    function handleCarouselKeydown(e) {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      if (document.body.classList.contains('is-modal-open')) return;
-      const tag = (e.target && e.target.tagName) || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.target && e.target.closest && (e.target.closest('#experience') || e.target.closest('#academic') || e.target.closest('#toolbox'))) return;
-
-      const isFocusedInCarousel = carouselEl.contains(document.activeElement);
-      const worksRect = carouselEl.getBoundingClientRect();
-      const isVisibleCenter = worksRect.top < window.innerHeight * 0.68 && worksRect.bottom > window.innerHeight * 0.32;
-      if (!isFocusedInCarousel && !isVisibleCenter) return;
-
-      e.preventDefault();
-      stepCarousel(e.key === 'ArrowRight' ? 1 : -1);
-    }
-    document.addEventListener('keydown', handleCarouselKeydown);
-
-    // Arraste (mouse drag) e deslize (touch swipe)
-    let pointerActive = false;
-    let isDragging = false;
-    let activePointerId = null;
-    let startX = 0;
-    let startY = 0;
-    let lastDx = 0;
-    let dragStartTime = 0;
-    let dragBaseOffset = 0;
-
-    viewport.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.pointerType === 'mouse' && e.target.closest('button:not(.works-slide-peek-shield), a')) return;
-      if (e.pointerType === 'mouse') e.preventDefault();
-      if (trackIdx === 0 || trackIdx === N + 1) normalizeCloneIfNeeded();
-
-      pointerActive = true;
-      isDragging = false;
-      activePointerId = e.pointerId;
-      startX = e.clientX;
-      startY = e.clientY;
-      lastDx = 0;
-      dragStartTime = performance.now();
-      dragBaseOffset = getOffsetForTrackIdx(trackIdx);
-    });
-
-    viewport.addEventListener('pointermove', (e) => {
-      if (!pointerActive || e.pointerId !== activePointerId) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-
-      if (!isDragging) {
-        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-          pointerActive = false;
-          activePointerId = null;
-          return;
-        }
-        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.1) {
-          isDragging = true;
-          viewport.classList.add('is-dragging');
-          track.classList.add('is-dragging');
-          try { window.getSelection?.()?.removeAllRanges?.(); } catch (_) {}
-          try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
-        } else {
-          return;
-        }
-      }
-
-      lastDx = dx;
-      track.style.transform = `translate3d(${dragBaseOffset + dx}px, 0, 0)`;
-    });
-
-    function finishDrag(e) {
-      if (!pointerActive || (activePointerId !== null && e.pointerId !== activePointerId)) return;
-      const wasDragging = isDragging;
-      const dx = lastDx;
-      const elapsed = Math.max(1, performance.now() - dragStartTime);
-      pointerActive = false;
-      isDragging = false;
-      activePointerId = null;
-      viewport.classList.remove('is-dragging');
-      track.classList.remove('is-dragging');
-      try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
-
-      if (!wasDragging) return;
-
-      justDragged = true;
-      setTimeout(() => { justDragged = false; }, 160);
-
-      const slideW = slideEls[trackIdx]?.offsetWidth || 320;
-      const threshold = slideW * 0.14;
-      const velocity = Math.abs(dx) / elapsed;
-
-      if (dx < -threshold || (dx < -28 && velocity > 0.35)) {
-        goToTrackIdx(trackIdx + 1, true);
-      } else if (dx > threshold || (dx > 28 && velocity > 0.35)) {
-        goToTrackIdx(trackIdx - 1, true);
-      } else {
-        goToTrackIdx(trackIdx, true);
-      }
-    }
-
-    viewport.addEventListener('pointerup', finishDrag);
-    viewport.addEventListener('pointercancel', finishDrag);
-
-    // Recentraliza instantaneamente em resize / mudança de orientação
-    const recenterInstant = () => {
-      if (trackIdx === 0 || trackIdx === N + 1) normalizeCloneIfNeeded();
-      track.classList.add('is-jumping');
-      track.style.transform = `translate3d(${getOffsetForTrackIdx(trackIdx)}px, 0, 0)`;
-      void track.offsetWidth;
-      track.classList.remove('is-jumping');
-    };
-
-    if ('ResizeObserver' in window) {
-      const ro = new ResizeObserver(() => recenterInstant());
-      ro.observe(viewport);
-    } else {
-      window.addEventListener('resize', recenterInstant, { passive: true });
-    }
-
-    if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver((entries) => {
-        if (entries.some((en) => en.isIntersecting)) recenterInstant();
-      }, { rootMargin: '250px 0px' });
-      io.observe(carouselEl);
-    }
-
-    // Posicionamento inicial após layout
-    syncIndicators(0);
-    requestAnimationFrame(() => recenterInstant());
-  })();
-
-  /* ==========================================================================
-     13b. EXPERIÊNCIA PROFISSIONAL — ACTECH (TIMELINE CURVA 3 ETAPAS + MODAL)
-     ========================================================================== */
-  (function initActechExperience() {
-    const sectionEl = document.getElementById('experience');
-    const trackEl = document.getElementById('actech-scroll-track');
-    const stickyEl = document.getElementById('actech-sticky-stage');
-    const activePath = document.getElementById('actech-path-active');
-    const bloomPath = document.getElementById('actech-path-bloom');
-    const sparkEl = document.getElementById('actech-travel-spark');
-    const nodesLayer = document.getElementById('actech-nodes-layer');
-    const dockStepsEl = document.getElementById('actech-dock-steps');
-    const dockMetaEl = document.getElementById('actech-dock-meta');
-    const dockCasesEl = document.getElementById('actech-dock-cases');
-    const readoutEl = document.getElementById('actech-progress-readout');
-
-    const mobTimelineEl = document.getElementById('actech-mobile-timeline');
-    const mobNodesEl = document.getElementById('actech-mobile-nodes');
-    const mobBeamEl = document.getElementById('actech-mob-beam');
-    const mobSparkEl = document.getElementById('actech-mob-spark');
-
-    const actechModalEl = document.getElementById('actech-modal');
-    const actechModalPanel = actechModalEl ? actechModalEl.querySelector('.actech-modal-panel') : null;
-    const actechModalBadge = document.getElementById('actech-modal-badge');
-    const actechModalPeriod = document.getElementById('actech-modal-period');
-    const actechModalBody = document.getElementById('actech-modal-body');
-    const actechModalClose = document.getElementById('actech-modal-close');
-    const actechModalPrev = document.getElementById('actech-modal-prev');
-    const actechModalNext = document.getElementById('actech-modal-next');
-
-    if (!sectionEl || (!nodesLayer && !mobNodesEl)) return;
-
-    const VIEWBOX_W = 1200;
-    const VIEWBOX_H = 520;
-    const PATH_UNITS = 1000;
-
-    const MILESTONES = [
-      {
-        id: 'aprendiz',
-        num: '01',
-        status: 'CONCLUÍDA',
-        period: 'JUN/2024 – DEZ/2025',
-        shortLabel: '01 · Aprendiz',
-        role: 'Jovem Aprendiz',
-        area: 'Actech · Operação & Processos Industriais',
-        desc: 'Base prática no chão de fábrica: cronoanálises em campo, controle de estoque e checklists, padronização no Qualyteam e diagnóstico de gargalos.',
-        modalSummary: 'Primeiro ciclo em ambiente industrial, construindo base sólida diretamente no chão de fábrica: medição de tempos reais, controle de estoque e embalagens, padronização documental e mapeamento de gargalos que abriram caminho para a digitalização.',
-        frentes: [
-          {
-            num: '01',
-            title: 'Cronoanálises & indicadores em campo',
-            detail: 'Medi tempos diretamente no chão de fábrica com cronoanálises e levantei KPIs de desempenho de operadores e equipamentos na rotina produtiva.'
-          },
-          {
-            num: '02',
-            title: 'Estoque, embalagens & checklists',
-            detail: 'Acompanhei controle de estoque, organização de embalagens e listas de verificação de carregamento no fluxo diário da planta.'
-          },
-          {
-            num: '03',
-            title: 'Padronização documental no Qualyteam',
-            detail: 'Padronizei procedimentos operacionais e apoiei a organização e controle de documentos da área dentro do sistema Qualyteam.'
-          },
-          {
-            num: '04',
-            title: 'Mapeamento de gargalos & rastreabilidade',
-            detail: 'Mapeei gargalos reais da rotina física e apoiei iniciativas iniciais de rastreabilidade que prepararam a transição para o estágio.'
-          }
-        ],
-        tags: ['Cronoanálises', 'Qualyteam', 'Estoque & Checklists', 'KPIs'],
-        projects: [],
-        accent: '#F59E0B',
-        t: 0.004,
-        reachAt: 0.04,
-        scrollTarget: 0.14,
-        align: 'left',
-        isFuture: false
-      },
-      {
-        id: 'estagio',
-        num: '02',
-        status: 'ATUAL',
-        period: 'FEV/2026 – ATUAL',
-        shortLabel: '02 · Estágio',
-        role: 'Estagiário de Embalagem & Expedição',
-        area: 'Actech · Processos, Dados & Digitalização',
-        desc: 'Evolução interna para a expedição: ETL do Fretefy (TPV < 5 min e 8 KPIs), sistema web de Triagem de Big Bags em nuvem, procedimentos e treinamento em área.',
-        modalSummary: 'Evolução interna para a área de Embalagem & Expedição, estruturando dados logísticos, automatizando planilhas e envios recorrentes e construindo aplicação web em nuvem para eliminar conferências manuais e dar visibilidade à operação.',
-        frentes: [
-          {
-            num: '01',
-            title: 'Bases de carregamento & 8 KPIs (Fretefy)',
-            detail: 'Estruturei bases de carregamento do Fretefy em Power Query, gerando o TPV mensal em menos de 5 minutos e consolidando 8 indicadores operacionais.'
-          },
-          {
-            num: '02',
-            title: 'Sistema web de Triagem de Big Bags',
-            detail: 'Construí aplicação web em nuvem (HTML/CSS/JS, Firebase, Cloudflare R2 e Gemini API) centralizando apontamentos diários, evidências e rastreabilidade.'
-          },
-          {
-            num: '03',
-            title: 'Automação de planilhas & envios semanais',
-            detail: 'Automatizei tratamentos recorrentes e o disparo semanal de estoque, backlog e chegadas aos interessados via Power Automate e Apps Script.'
-          },
-          {
-            num: '04',
-            title: 'Rotina em área, padrões & treinamento',
-            detail: 'Acompanhei a rotina diretamente em área, redigi procedimentos operacionais claros e apoiei o treinamento da equipe na adoção dos fluxos digitais.'
-          }
-        ],
-        tags: ['Power Query', 'Firebase', 'Cloudflare R2', 'Gemini API', '8 KPIs'],
-        projects: [
-          {
-            id: 'fretefy',
-            index: '03',
-            title: 'Automação Fretefy',
-            sub: 'Power Query · TPV < 5 min · 8 KPIs',
-            accent: '#F59E0B',
-            icon: 'etl'
-          },
-          {
-            id: 'bigbag',
-            index: '02',
-            title: 'Triagem de Big Bags',
-            sub: 'Web · Firebase · R2 · Gemini API',
-            accent: '#38BDF8',
-            icon: 'layers'
-          }
-        ],
-        accent: '#38BDF8',
-        t: 0.305,
-        reachAt: 0.305,
-        scrollTarget: 0.40,
-        align: 'left',
-        isFuture: false
-      },
-      {
-        id: 'analista',
-        num: '03',
-        status: 'EFETIVAÇÃO',
-        period: 'PRÓXIMO CICLO · EFETIVAÇÃO',
-        shortLabel: '03 · Analista de Processos',
-        role: 'Analista de Processos',
-        area: 'Actech · Engenharia de Processos & Melhoria Contínua',
-        desc: 'Contratação na Actech como Analista de Processos — consolidando desenho de processos, melhoria contínua, indicadores e automação ponta a ponta.',
-        modalSummary: 'Próximo passo na Actech com efetivação como Analista de Processos — unindo vivência de chão de fábrica, domínio de dados e desenvolvimento de ferramentas digitais para estruturar e evoluir processos industriais ponta a ponta.',
-        frentes: [
-          {
-            num: '01',
-            title: 'Desenho & padronização de processos',
-            detail: 'Mapeamento estruturado dos fluxos operacionais e logísticos, definindo padrões claros, enxutos e auditáveis para a planta.'
-          },
-          {
-            num: '02',
-            title: 'Melhoria contínua & redução de gargalos',
-            detail: 'Análise de tempos, perdas e variabilidade em campo para sustentar ganhos recorrentes de produtividade e confiabilidade.'
-          },
-          {
-            num: '03',
-            title: 'Governança de indicadores & dados',
-            detail: 'Consolidação de KPIs operacionais e rotinas automatizadas de tratamento de dados para acelerar decisões da gestão.'
-          },
-          {
-            num: '04',
-            title: 'Digitalização & automação em escala',
-            detail: 'Expansão de ferramentas web, integrações e fluxos automatizados conectando o chão de fábrica aos controles gerenciais.'
-          }
-        ],
-        tags: ['Efetivação', 'Processos', 'Melhoria Contínua', 'Indicadores'],
-        projects: [],
-        accent: '#C6F135',
-        t: 0.785,
-        reachAt: 0.785,
-        scrollTarget: 0.90,
-        align: 'right',
-        isFuture: true
-      }
-    ];
-
-    const CASES = [
-      { id: 'fretefy', label: 'Case Fretefy ↗', accent: '#F59E0B', milestoneIdx: 1 },
-      { id: 'bigbag', label: 'Case Big Bags ↗', accent: '#38BDF8', milestoneIdx: 1 }
-    ];
-
-    let totalLen = 0;
-    let currentProgress = prefersReducedMotion ? 1 : 0.14;
-    let targetProgress = currentProgress;
-    let activeIdx = 0;
-    let hoveredIdx = null;
-    let modalStageIdx = 0;
-    let lastActechTrigger = null;
-    let rafId = null;
-    let isNearViewport = true;
-
-    const desktopNodes = [];
-    const dockStepButtons = [];
-    const dockCaseButtons = [];
-    const mobileItems = [];
-
-    /* ---- MODAL DE DETALHES DA ETAPA ---- */
-    function renderActechModal(idx) {
-      if (!actechModalBody) return;
-      modalStageIdx = ((idx % MILESTONES.length) + MILESTONES.length) % MILESTONES.length;
-      const m = MILESTONES[modalStageIdx];
-
-      if (actechModalPanel) {
-        actechModalPanel.style.setProperty('--stage-accent', m.accent);
-      }
-      if (actechModalBadge) {
-        actechModalBadge.textContent = `${m.num} / 0${MILESTONES.length}`;
-        actechModalBadge.style.background = m.accent;
-      }
-      if (actechModalPeriod) {
-        actechModalPeriod.textContent = m.period;
-      }
-
-      const projectsBlock = m.projects.length
-        ? `
+        </button>`}).join("");const q=Array.from(a.querySelectorAll("[data-pill-idx]"));let r=1,x=null,I=!1;function k(l){return l<=0?A-1:l>=A+1?0:l-1}function C(l){const b=t.clientWidth,E=M[l];return!E||!b?0:(b-E.offsetWidth)/2-E.offsetLeft}function z(l){const b=Q[l],E=pt[b.id]||{accent:"#C6F135",glow:"rgba(198,241,53,0.22)"};if(e.style.setProperty("--active-accent",E.accent),e.style.setProperty("--active-glow",E.glow),q.forEach((c,u)=>{c.setAttribute("aria-selected",String(u===l))}),s){const c=String(A).padStart(2,"0");s.textContent=`${b.index} / ${c} · ${b.name.toUpperCase()}`}}function S(l,b=!1){M.forEach((E,c)=>{const u=c===l;b&&E.classList.add("is-jumping"),E.setAttribute("data-active",String(u));const L=E.querySelector(".works-slide-peek-shield");L&&L.setAttribute("tabindex",u?"-1":"0")}),b&&(o.offsetWidth,M.forEach(E=>E.classList.remove("is-jumping")))}function U(){if(r!==0&&r!==A+1)return!1;const l=r===0?A:1;return o.classList.add("is-jumping"),r=l,S(r,!0),o.style.transform=`translate3d(${C(r)}px, 0, 0)`,o.offsetWidth,o.classList.remove("is-jumping"),!0}function W(l,b=!0){x&&(clearTimeout(x),x=null),r=Math.max(0,Math.min(A+1,l));const E=k(r);if(!b||R){o.classList.add("is-jumping"),S(r,!0),o.style.transform=`translate3d(${C(r)}px, 0, 0)`,o.offsetWidth,o.classList.remove("is-jumping"),z(E),U();return}S(r,!1),z(E),o.style.transform=`translate3d(${C(r)}px, 0, 0)`,(r===0||r===A+1)&&(x=setTimeout(()=>{x=null,U()},650))}function J(l){(r===0||r===A+1)&&U(),W(r+l,!0)}o.addEventListener("transitionend",l=>{l.target!==o||l.propertyName!=="transform"||(r===0||r===A+1)&&(x&&(clearTimeout(x),x=null),U())}),o.addEventListener("click",l=>{const b=l.target.closest("[data-peek-track-idx]");if(!b)return;if(I){l.preventDefault();return}const E=Number(b.getAttribute("data-peek-track-idx"));!Number.isNaN(E)&&E!==r&&W(E,!0)}),q.forEach(l=>{l.addEventListener("click",()=>{const b=Number(l.getAttribute("data-pill-idx"));(r===0||r===A+1)&&U(),W(b+1,!0)})}),i?.addEventListener("click",()=>J(-1)),n?.addEventListener("click",()=>J(1));function H(l){if(l.key!=="ArrowLeft"&&l.key!=="ArrowRight"||document.body.classList.contains("is-modal-open"))return;const b=l.target&&l.target.tagName||"";if(b==="INPUT"||b==="TEXTAREA"||b==="SELECT"||l.target&&l.target.closest&&(l.target.closest("#experience")||l.target.closest("#academic")||l.target.closest("#toolbox")))return;const E=e.contains(document.activeElement),c=e.getBoundingClientRect(),u=c.top<window.innerHeight*.68&&c.bottom>window.innerHeight*.32;!E&&!u||(l.preventDefault(),J(l.key==="ArrowRight"?1:-1))}document.addEventListener("keydown",H);let w=!1,F=!1,O=null,v=0,m=0,f=0,$=0,P=0;t.addEventListener("pointerdown",l=>{l.pointerType==="mouse"&&l.button!==0||l.pointerType==="mouse"&&l.target.closest("button:not(.works-slide-peek-shield), a")||(l.pointerType==="mouse"&&l.preventDefault(),(r===0||r===A+1)&&U(),w=!0,F=!1,O=l.pointerId,v=l.clientX,m=l.clientY,f=0,$=performance.now(),P=C(r))}),t.addEventListener("pointermove",l=>{if(!w||l.pointerId!==O)return;const b=l.clientX-v,E=l.clientY-m;if(!F){if(Math.abs(E)>10&&Math.abs(E)>Math.abs(b)){w=!1,O=null;return}if(Math.abs(b)>8&&Math.abs(b)>Math.abs(E)*1.1){F=!0,t.classList.add("is-dragging"),o.classList.add("is-dragging");try{window.getSelection?.()?.removeAllRanges?.()}catch{}try{t.setPointerCapture(l.pointerId)}catch{}}else return}f=b,o.style.transform=`translate3d(${P+b}px, 0, 0)`});function D(l){if(!w||O!==null&&l.pointerId!==O)return;const b=F,E=f,c=Math.max(1,performance.now()-$);w=!1,F=!1,O=null,t.classList.remove("is-dragging"),o.classList.remove("is-dragging");try{t.releasePointerCapture(l.pointerId)}catch{}if(!b)return;I=!0,setTimeout(()=>{I=!1},160);const u=(M[r]?.offsetWidth||320)*.14,L=Math.abs(E)/c;E<-u||E<-28&&L>.35?W(r+1,!0):E>u||E>28&&L>.35?W(r-1,!0):W(r,!0)}t.addEventListener("pointerup",D),t.addEventListener("pointercancel",D);const N=()=>{(r===0||r===A+1)&&U(),o.classList.add("is-jumping"),o.style.transform=`translate3d(${C(r)}px, 0, 0)`,o.offsetWidth,o.classList.remove("is-jumping")};"ResizeObserver"in window?new ResizeObserver(()=>N()).observe(t):window.addEventListener("resize",N,{passive:!0}),"IntersectionObserver"in window&&new IntersectionObserver(l=>{l.some(b=>b.isIntersecting)&&N()},{rootMargin:"250px 0px"}).observe(e),z(0),requestAnimationFrame(()=>N())})(),(function(){const e=document.getElementById("experience"),t=document.getElementById("actech-scroll-track"),o=document.getElementById("actech-sticky-stage"),a=document.getElementById("actech-path-active"),i=document.getElementById("actech-path-bloom"),n=document.getElementById("actech-travel-spark"),s=document.getElementById("actech-nodes-layer"),d=document.getElementById("actech-dock-steps"),g=document.getElementById("actech-dock-meta"),y=document.getElementById("actech-dock-cases"),T=document.getElementById("actech-progress-readout"),A=document.getElementById("actech-mobile-timeline"),B=document.getElementById("actech-mobile-nodes"),M=document.getElementById("actech-mob-beam"),q=document.getElementById("actech-mob-spark"),r=document.getElementById("actech-modal"),x=r?r.querySelector(".actech-modal-panel"):null,I=document.getElementById("actech-modal-badge"),k=document.getElementById("actech-modal-period"),C=document.getElementById("actech-modal-body"),z=document.getElementById("actech-modal-close"),S=document.getElementById("actech-modal-prev"),U=document.getElementById("actech-modal-next");if(!e||!s&&!B)return;const W=1200,J=520,H=1e3,w=[{id:"aprendiz",num:"01",status:"CONCLUÍDA",period:"JUN/2024 – DEZ/2025",shortLabel:"01 · Aprendiz",role:"Jovem Aprendiz",area:"Actech · Operação & Processos Industriais",desc:"Base prática no chão de fábrica: cronoanálises em campo, controle de estoque e checklists, padronização no Qualyteam e diagnóstico de gargalos.",modalSummary:"Primeiro ciclo em ambiente industrial, construindo base sólida diretamente no chão de fábrica: medição de tempos reais, controle de estoque e embalagens, padronização documental e mapeamento de gargalos que abriram caminho para a digitalização.",frentes:[{num:"01",title:"Cronoanálises & indicadores em campo",detail:"Medi tempos diretamente no chão de fábrica com cronoanálises e levantei KPIs de desempenho de operadores e equipamentos na rotina produtiva."},{num:"02",title:"Estoque, embalagens & checklists",detail:"Acompanhei controle de estoque, organização de embalagens e listas de verificação de carregamento no fluxo diário da planta."},{num:"03",title:"Padronização documental no Qualyteam",detail:"Padronizei procedimentos operacionais e apoiei a organização e controle de documentos da área dentro do sistema Qualyteam."},{num:"04",title:"Mapeamento de gargalos & rastreabilidade",detail:"Mapeei gargalos reais da rotina física e apoiei iniciativas iniciais de rastreabilidade que prepararam a transição para o estágio."}],tags:["Cronoanálises","Qualyteam","Estoque & Checklists","KPIs"],projects:[],accent:"#F59E0B",t:.004,reachAt:.04,scrollTarget:.14,align:"left",isFuture:!1},{id:"estagio",num:"02",status:"ATUAL",period:"FEV/2026 – ATUAL",shortLabel:"02 · Estágio",role:"Estagiário de Embalagem & Expedição",area:"Actech · Processos, Dados & Digitalização",desc:"Evolução interna para a expedição: ETL do Fretefy (TPV < 5 min e 8 KPIs), sistema web de Triagem de Big Bags em nuvem, procedimentos e treinamento em área.",modalSummary:"Evolução interna para a área de Embalagem & Expedição, estruturando dados logísticos, automatizando planilhas e envios recorrentes e construindo aplicação web em nuvem para eliminar conferências manuais e dar visibilidade à operação.",frentes:[{num:"01",title:"Bases de carregamento & 8 KPIs (Fretefy)",detail:"Estruturei bases de carregamento do Fretefy em Power Query, gerando o TPV mensal em menos de 5 minutos e consolidando 8 indicadores operacionais."},{num:"02",title:"Sistema web de Triagem de Big Bags",detail:"Construí aplicação web em nuvem (HTML/CSS/JS, Firebase, Cloudflare R2 e Gemini API) centralizando apontamentos diários, evidências e rastreabilidade."},{num:"03",title:"Automação de planilhas & envios semanais",detail:"Automatizei tratamentos recorrentes e o disparo semanal de estoque, backlog e chegadas aos interessados via Power Automate e Apps Script."},{num:"04",title:"Rotina em área, padrões & treinamento",detail:"Acompanhei a rotina diretamente em área, redigi procedimentos operacionais claros e apoiei o treinamento da equipe na adoção dos fluxos digitais."}],tags:["Power Query","Firebase","Cloudflare R2","Gemini API","8 KPIs"],projects:[{id:"fretefy",index:"03",title:"Automação Fretefy",sub:"Power Query · TPV < 5 min · 8 KPIs",accent:"#F59E0B",icon:"etl"},{id:"bigbag",index:"02",title:"Triagem de Big Bags",sub:"Web · Firebase · R2 · Gemini API",accent:"#38BDF8",icon:"layers"}],accent:"#38BDF8",t:.305,reachAt:.305,scrollTarget:.4,align:"left",isFuture:!1},{id:"analista",num:"03",status:"EFETIVAÇÃO",period:"PRÓXIMO CICLO · EFETIVAÇÃO",shortLabel:"03 · Analista de Processos",role:"Analista de Processos",area:"Actech · Engenharia de Processos & Melhoria Contínua",desc:"Contratação na Actech como Analista de Processos, consolidando desenho de processos, melhoria contínua, indicadores e automação ponta a ponta.",modalSummary:"Próximo passo na Actech com efetivação como Analista de Processos, unindo vivência de chão de fábrica, domínio de dados e desenvolvimento de ferramentas digitais para estruturar e evoluir processos industriais ponta a ponta.",frentes:[{num:"01",title:"Desenho & padronização de processos",detail:"Mapeamento estruturado dos fluxos operacionais e logísticos, definindo padrões claros, enxutos e auditáveis para a planta."},{num:"02",title:"Melhoria contínua & redução de gargalos",detail:"Análise de tempos, perdas e variabilidade em campo para sustentar ganhos recorrentes de produtividade e confiabilidade."},{num:"03",title:"Governança de indicadores & dados",detail:"Consolidação de KPIs operacionais e rotinas automatizadas de tratamento de dados para acelerar decisões da gestão."},{num:"04",title:"Digitalização & automação em escala",detail:"Expansão de ferramentas web, integrações e fluxos automatizados conectando o chão de fábrica aos controles gerenciais."}],tags:["Efetivação","Processos","Melhoria Contínua","Indicadores"],projects:[],accent:"#C6F135",t:.785,reachAt:.785,scrollTarget:.9,align:"right",isFuture:!0}],F=[{id:"fretefy",label:"Case Fretefy ↗",accent:"#F59E0B",milestoneIdx:1},{id:"bigbag",label:"Case Big Bags ↗",accent:"#38BDF8",milestoneIdx:1}];let O=0,v=R?1:.14,m=v,f=0,$=null,P=0,D=null,N=null,l=!0;const b=[],E=[],c=[],u=[];function L(p){if(!C)return;P=(p%w.length+w.length)%w.length;const h=w[P];x&&x.style.setProperty("--stage-accent",h.accent),I&&(I.textContent=`${h.num} / 0${w.length}`,I.style.background=h.accent),k&&(k.textContent=h.period);const Y=h.projects.length?`
           <div class="space-y-2.5 pt-3.5 border-t hairline-dark">
             <div class="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em]">
               <span class="text-muted">DOSSIÊS TÉCNICOS DESTA ETAPA</span>
-              <span style="color:${m.accent};">ABRIR CASE COMPLETO</span>
+              <span style="color:${h.accent};">ABRIR CASE COMPLETO</span>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              ${m.projects.map((pr) => `
+              ${h.projects.map(_=>`
                 <button
                   type="button"
-                  data-actech-open-case="${pr.id}"
+                  data-actech-open-case="${_.id}"
                   class="group text-left p-2.5 rounded-xl bg-graphite border border-white/15 hover:border-white/35 flex items-center gap-3 transition-all cursor-pointer"
                 >
-                  <div class="w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105" style="background:${pr.accent}14; border-color:${pr.accent}45; color:${pr.accent};">
-                    ${pr.icon === 'etl'
-                      ? `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <div class="w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105" style="background:${_.accent}14; border-color:${_.accent}45; color:${_.accent};">
+                    ${_.icon==="etl"?`<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                           <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h5v5H4V6zm11 0h5v5h-5V6zM9.5 15h5v5h-5v-5z" />
                           <path stroke-linecap="round" stroke-linejoin="round" d="M9 8.5h6M12 8.5V15" />
-                        </svg>`
-                      : `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                        </svg>`:`<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                           <path stroke-linecap="round" stroke-linejoin="round" d="M12 4L3.5 8.5 12 13l8.5-4.5L12 4z" />
                           <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 12.5L12 17l8.5-4.5" />
                           <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 16.5L12 21l8.5-4.5" />
@@ -2325,170 +394,66 @@
                   </div>
                   <div class="min-w-0 flex-1 space-y-0.5">
                     <div class="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider">
-                      <span class="px-1.5 py-0.5 rounded font-semibold text-[#050606] leading-none" style="background:${pr.accent};">${pr.index}</span>
+                      <span class="px-1.5 py-0.5 rounded font-semibold text-[#050606] leading-none" style="background:${_.accent};">${_.index}</span>
                       <span class="text-muted truncate">DOSSIÊ</span>
                     </div>
-                    <div class="font-display text-sm font-bold text-ink truncate group-hover:text-limeTech transition-colors">${pr.title}</div>
-                    <div class="font-mono text-[9.5px] text-muted truncate">${pr.sub}</div>
+                    <div class="font-display text-sm font-bold text-ink truncate group-hover:text-limeTech transition-colors">${_.title}</div>
+                    <div class="font-mono text-[9.5px] text-muted truncate">${_.sub}</div>
                   </div>
-                  <span class="font-mono text-xs font-semibold shrink-0" style="color:${pr.accent};">↗</span>
+                  <span class="font-mono text-xs font-semibold shrink-0" style="color:${_.accent};">↗</span>
                 </button>
-              `).join('')}
+              `).join("")}
             </div>
-          </div>`
-        : '';
-
-      actechModalBody.innerHTML = `
+          </div>`:"";C.innerHTML=`
         <div class="space-y-2">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-semibold uppercase tracking-wider border" style="color:${m.accent}; border-color:${m.accent}66; background:${m.accent}18;">
-              ${m.isFuture ? '<span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span>' : ''}
-              <span>${m.status}</span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-semibold uppercase tracking-wider border" style="color:${h.accent}; border-color:${h.accent}66; background:${h.accent}18;">
+              ${h.isFuture?'<span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span>':""}
+              <span>${h.status}</span>
             </span>
-            <span class="font-mono text-[11px] text-muted">${m.area}</span>
+            <span class="font-mono text-[11px] text-muted">${h.area}</span>
           </div>
-          <h3 id="actech-modal-title" class="font-display text-xl sm:text-2xl font-extrabold text-ink tracking-tight leading-tight">${m.role}</h3>
-          <p class="text-[13.5px] sm:text-sm text-ink/85 leading-relaxed">${m.modalSummary}</p>
+          <h3 id="actech-modal-title" class="font-display text-xl sm:text-2xl font-extrabold text-ink tracking-tight leading-tight">${h.role}</h3>
+          <p class="text-[13.5px] sm:text-sm text-ink/85 leading-relaxed">${h.modalSummary}</p>
         </div>
 
         <div class="space-y-2.5">
-          <div class="font-mono text-[10px] uppercase tracking-[0.14em]" style="color:${m.accent};">
+          <div class="font-mono text-[10px] uppercase tracking-[0.14em]" style="color:${h.accent};">
             FRENTES DE ATUAÇÃO &amp; ENTREGAS
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            ${m.frentes.map((f) => `
+            ${h.frentes.map(_=>`
               <article class="p-3.5 rounded-xl bg-graphite/90 border border-white/10 space-y-1.5">
                 <div class="flex items-center gap-2">
-                  <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded text-[#050606] leading-none" style="background:${m.accent};">${f.num}</span>
-                  <h4 class="font-display text-[13.5px] font-bold text-ink leading-snug">${f.title}</h4>
+                  <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded text-[#050606] leading-none" style="background:${h.accent};">${_.num}</span>
+                  <h4 class="font-display text-[13.5px] font-bold text-ink leading-snug">${_.title}</h4>
                 </div>
-                <p class="text-xs text-ink/78 leading-relaxed">${f.detail}</p>
+                <p class="text-xs text-ink/[0.78] leading-relaxed">${_.detail}</p>
               </article>
-            `).join('')}
+            `).join("")}
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5">
-          ${m.tags.map((t) => `<span class="px-2.5 py-0.5 rounded-md bg-white/[0.05] border border-white/10 font-mono text-[10px] text-ink/85">${t}</span>`).join('')}
+          ${h.tags.map(_=>`<span class="px-2.5 py-0.5 rounded-md bg-white/[0.05] border border-white/10 font-mono text-[10px] text-ink/85">${_}</span>`).join("")}
         </div>
 
-        ${projectsBlock}
-      `;
-
-      actechModalBody.scrollTop = 0;
-
-      actechModalBody.querySelectorAll('[data-actech-open-case]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const cid = btn.getAttribute('data-actech-open-case');
-          const found = PROJECTS.findIndex((p) => p.id === cid);
-          if (found >= 0) {
-            closeActechModal(true);
-            openCaseModal(found);
-          }
-        });
-      });
-    }
-
-    function openActechModal(idx) {
-      if (!actechModalEl) return;
-      lastActechTrigger = document.activeElement;
-      setBackgroundPaused(true);
-      renderActechModal(idx);
-      actechModalEl.setAttribute('data-open', 'true');
-      actechModalEl.setAttribute('aria-hidden', 'false');
-      document.body.style.overflow = 'hidden';
-      setTimeout(() => actechModalClose && actechModalClose.focus(), 50);
-    }
-
-    function closeActechModal(keepPaused = false) {
-      if (!actechModalEl || actechModalEl.getAttribute('data-open') !== 'true') return;
-      actechModalEl.setAttribute('data-open', 'false');
-      actechModalEl.setAttribute('aria-hidden', 'true');
-      if (!keepPaused) {
-        document.body.style.overflow = '';
-        setBackgroundPaused(false);
-        if (lastActechTrigger && typeof lastActechTrigger.focus === 'function') {
-          lastActechTrigger.focus();
-        }
-      }
-    }
-
-    if (actechModalEl) {
-      actechModalClose?.addEventListener('click', () => closeActechModal(false));
-      actechModalPrev?.addEventListener('click', () => renderActechModal(modalStageIdx - 1));
-      actechModalNext?.addEventListener('click', () => renderActechModal(modalStageIdx + 1));
-      actechModalEl.addEventListener('click', (e) => {
-        if (e.target === actechModalEl) closeActechModal(false);
-      });
-      document.addEventListener('keydown', (e) => {
-        if (actechModalEl.getAttribute('data-open') !== 'true') return;
-        if (e.key === 'Escape') { e.preventDefault(); closeActechModal(false); }
-        else if (e.key === 'ArrowRight') { e.preventDefault(); renderActechModal(modalStageIdx + 1); }
-        else if (e.key === 'ArrowLeft') { e.preventDefault(); renderActechModal(modalStageIdx - 1); }
-      });
-    }
-
-    /* ---- CURVA LUMINOSA & SCROLL ---- */
-    function ensurePathMeasured() {
-      if (!activePath) return false;
-      if (totalLen > 0) return true;
-      try {
-        const len = activePath.getTotalLength();
-        if (len > 10) {
-          totalLen = len;
-          positionDesktopNodes();
-          return true;
-        }
-      } catch (_) {}
-      return false;
-    }
-
-    function positionDesktopNodes() {
-      if (!activePath || totalLen <= 0) return;
-      MILESTONES.forEach((m, idx) => {
-        const nodeEl = desktopNodes[idx];
-        if (!nodeEl) return;
-        const pt = activePath.getPointAtLength(m.t * totalLen);
-        nodeEl.style.setProperty('--node-x', `${(pt.x / VIEWBOX_W) * 100}%`);
-        nodeEl.style.setProperty('--node-y', `${(pt.y / VIEWBOX_H) * 100}%`);
-      });
-    }
-
-    function scrollToMilestone(idx) {
-      const m = MILESTONES[idx];
-      if (!m || !trackEl) return;
-      hoveredIdx = null;
-      if (prefersReducedMotion || window.innerWidth < 1024) {
-        activeIdx = idx;
-        syncUIState(idx, 1);
-        return;
-      }
-      const topOffset = 56;
-      const trackTopDoc = window.scrollY + trackEl.getBoundingClientRect().top;
-      const vh = window.innerHeight || 900;
-      const travel = Math.max(1, trackEl.offsetHeight - (vh - topOffset));
-      const normalized = Math.max(0, Math.min(1, (m.scrollTarget - 0.14) / 0.86));
-      const destY = trackTopDoc - topOffset + normalized * travel;
-      window.scrollTo({ top: Math.max(0, destY), behavior: 'smooth' });
-    }
-
-    function buildDesktopDOM() {
-      if (!nodesLayer) return;
-      nodesLayer.innerHTML = MILESTONES.map((m, idx) => `
+        ${Y}
+      `,C.scrollTop=0,C.querySelectorAll("[data-actech-open-case]").forEach(_=>{_.addEventListener("click",()=>{const X=_.getAttribute("data-actech-open-case"),te=Q.findIndex(le=>le.id===X);te>=0&&(K(!0),Se(te))})})}function j(p){r&&(D=document.activeElement,$e(!0),L(p),r.setAttribute("data-open","true"),r.setAttribute("aria-hidden","false"),document.body.style.overflow="hidden",setTimeout(()=>z&&z.focus(),50))}function K(p=!1){!r||r.getAttribute("data-open")!=="true"||(r.setAttribute("data-open","false"),r.setAttribute("aria-hidden","true"),p||(document.body.style.overflow="",$e(!1),D&&typeof D.focus=="function"&&D.focus()))}r&&(z?.addEventListener("click",()=>K(!1)),S?.addEventListener("click",()=>L(P-1)),U?.addEventListener("click",()=>L(P+1)),r.addEventListener("click",p=>{p.target===r&&K(!1)}),document.addEventListener("keydown",p=>{r.getAttribute("data-open")==="true"&&(p.key==="Escape"?(p.preventDefault(),K(!1)):p.key==="ArrowRight"?(p.preventDefault(),L(P+1)):p.key==="ArrowLeft"&&(p.preventDefault(),L(P-1)))}));function ee(){if(!a)return!1;if(O>0)return!0;try{const p=a.getTotalLength();if(p>10)return O=p,ne(),!0}catch{}return!1}function ne(){!a||O<=0||w.forEach((p,h)=>{const Y=b[h];if(!Y)return;const _=a.getPointAtLength(p.t*O);Y.style.setProperty("--node-x",`${_.x/W*100}%`),Y.style.setProperty("--node-y",`${_.y/J*100}%`)})}function re(p){const h=w[p];if(!h||!t)return;if($=null,R||window.innerWidth<1024){f=p,ie(p,1);return}const Y=56,_=window.scrollY+t.getBoundingClientRect().top,X=window.innerHeight||900,te=Math.max(1,t.offsetHeight-(X-Y)),le=Math.max(0,Math.min(1,(h.scrollTarget-.14)/.86)),ve=_-Y+le*te;window.scrollTo({top:Math.max(0,ve),behavior:"smooth"})}function ae(){s&&(s.innerHTML=w.map((p,h)=>`
         <div
-          class="actech-node actech-node--align-${m.align}"
-          data-actech-node="${idx}"
-          data-reached="${idx === 0 || prefersReducedMotion ? 'true' : 'false'}"
-          data-active="${idx === 0 ? 'true' : 'false'}"
-          data-future="${m.isFuture ? 'true' : 'false'}"
-          style="--node-accent:${m.accent};"
+          class="actech-node actech-node--align-${p.align}"
+          data-actech-node="${h}"
+          data-reached="${h===0||R?"true":"false"}"
+          data-active="${h===0?"true":"false"}"
+          data-future="${p.isFuture?"true":"false"}"
+          style="--node-accent:${p.accent};"
         >
           <span class="actech-node-stem" aria-hidden="true"></span>
           <button
             type="button"
             class="actech-node-dot-btn"
-            data-actech-open-stage="${idx}"
-            aria-label="Abrir detalhes da etapa ${m.num}: ${m.role}"
+            data-actech-open-stage="${h}"
+            aria-label="Abrir detalhes da etapa ${p.num}: ${p.role}"
           >
             <span class="actech-node-dot-halo" aria-hidden="true"></span>
             <span class="actech-node-dot-core" aria-hidden="true"></span>
@@ -2497,80 +462,33 @@
             class="actech-node-callout"
             role="button"
             tabindex="0"
-            data-actech-open-stage="${idx}"
-            aria-label="Ler detalhes completos de ${m.role}"
+            data-actech-open-stage="${h}"
+            aria-label="Ler detalhes completos de ${p.role}"
           >
             <div class="actech-callout-period">
-              ${m.isFuture
-                ? `<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span><span>${m.period}</span></span>`
-                : `<span>${m.period}</span>`}
+              ${p.isFuture?`<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span><span>${p.period}</span></span>`:`<span>${p.period}</span>`}
             </div>
-            <h3 class="actech-callout-role">${m.role}</h3>
-            <p class="actech-callout-desc">${m.desc}</p>
+            <h3 class="actech-callout-role">${p.role}</h3>
+            <p class="actech-callout-desc">${p.desc}</p>
             <span class="actech-callout-more">
               <span>Ler detalhes</span>
               <span class="actech-callout-more-arrow" aria-hidden="true">↗</span>
             </span>
           </div>
         </div>
-      `).join('');
-
-      desktopNodes.length = 0;
-      nodesLayer.querySelectorAll('[data-actech-node]').forEach((el, idx) => {
-        desktopNodes.push(el);
-        el.addEventListener('mouseenter', () => {
-          hoveredIdx = idx;
-          syncUIState(idx, currentProgress);
-        });
-        el.addEventListener('mouseleave', () => {
-          hoveredIdx = null;
-          syncUIState(activeIdx, currentProgress);
-        });
-      });
-
-      nodesLayer.querySelectorAll('[data-actech-open-stage]').forEach((el) => {
-        el.addEventListener('click', () => {
-          openActechModal(Number(el.getAttribute('data-actech-open-stage')));
-        });
-        el.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            openActechModal(Number(el.getAttribute('data-actech-open-stage')));
-          }
-        });
-      });
-
-      if (dockStepsEl) {
-        dockStepsEl.innerHTML = MILESTONES.map((m, idx) => `
+      `).join(""),b.length=0,s.querySelectorAll("[data-actech-node]").forEach((p,h)=>{b.push(p),p.addEventListener("mouseenter",()=>{$=h,ie(h,v)}),p.addEventListener("mouseleave",()=>{$=null,ie(f,v)})}),s.querySelectorAll("[data-actech-open-stage]").forEach(p=>{p.addEventListener("click",()=>{j(Number(p.getAttribute("data-actech-open-stage")))}),p.addEventListener("keydown",h=>{(h.key==="Enter"||h.key===" ")&&(h.preventDefault(),j(Number(p.getAttribute("data-actech-open-stage"))))})}),d&&(d.innerHTML=w.map((p,h)=>`
           <button
             type="button"
             role="tab"
-            aria-selected="${idx === 0 ? 'true' : 'false'}"
-            data-actech-dock-step="${idx}"
+            aria-selected="${h===0?"true":"false"}"
+            data-actech-dock-step="${h}"
             class="actech-dock-pill"
-            style="--pill-accent:${m.accent};"
+            style="--pill-accent:${p.accent};"
           >
-            <span class="w-1.5 h-1.5 rounded-full" style="background:${m.accent};"></span>
-            <span>${m.shortLabel}</span>
+            <span class="w-1.5 h-1.5 rounded-full" style="background:${p.accent};"></span>
+            <span>${p.shortLabel}</span>
           </button>
-        `).join('');
-
-        dockStepButtons.length = 0;
-        dockStepsEl.querySelectorAll('[data-actech-dock-step]').forEach((btn) => {
-          dockStepButtons.push(btn);
-          btn.addEventListener('click', () => {
-            const idx = Number(btn.getAttribute('data-actech-dock-step'));
-            if (idx === activeIdx) {
-              openActechModal(idx);
-            } else {
-              scrollToMilestone(idx);
-            }
-          });
-        });
-      }
-
-      if (dockCasesEl) {
-        dockCasesEl.innerHTML = `
+        `).join(""),E.length=0,d.querySelectorAll("[data-actech-dock-step]").forEach(p=>{E.push(p),p.addEventListener("click",()=>{const h=Number(p.getAttribute("data-actech-dock-step"));h===f?j(h):re(h)})})),y&&(y.innerHTML=`
           <button
             type="button"
             id="actech-dock-read-btn"
@@ -2580,39 +498,24 @@
           >
             <span>Ler etapa ↗</span>
           </button>
-          ${CASES.map((c) => `
+          ${F.map(p=>`
             <button
               type="button"
-              data-open-project-by-id="${c.id}"
-              data-actech-case-idx="${c.milestoneIdx}"
+              data-open-project-by-id="${p.id}"
+              data-actech-case-idx="${p.milestoneIdx}"
               data-highlighted="false"
               class="actech-dock-case-btn"
-              style="--case-accent:${c.accent};"
+              style="--case-accent:${p.accent};"
             >
-              <span>${c.label}</span>
+              <span>${p.label}</span>
             </button>
-          `).join('')}
-        `;
-
-        document.getElementById('actech-dock-read-btn')?.addEventListener('click', () => {
-          openActechModal(hoveredIdx !== null ? hoveredIdx : activeIdx);
-        });
-
-        dockCaseButtons.length = 0;
-        dockCasesEl.querySelectorAll('[data-actech-case-idx]').forEach((btn) => {
-          dockCaseButtons.push(btn);
-        });
-      }
-    }
-
-    function buildMobileDOM() {
-      if (!mobNodesEl) return;
-      mobNodesEl.innerHTML = MILESTONES.map((m, idx) => `
+          `).join("")}
+        `,document.getElementById("actech-dock-read-btn")?.addEventListener("click",()=>{j($!==null?$:f)}),c.length=0,y.querySelectorAll("[data-actech-case-idx]").forEach(p=>{c.push(p)})))}function Ie(){B&&(B.innerHTML=w.map((p,h)=>`
         <article
           class="actech-mob-item"
-          data-actech-mob-item="${idx}"
-          data-reached="${idx === 0 || prefersReducedMotion ? 'true' : 'false'}"
-          style="--node-accent:${m.accent};"
+          data-actech-mob-item="${h}"
+          data-reached="${h===0||R?"true":"false"}"
+          style="--node-accent:${p.accent};"
         >
           <span class="actech-mob-dot" aria-hidden="true"></span>
           <span class="actech-mob-tick" aria-hidden="true"></span>
@@ -2621,279 +524,44 @@
             class="actech-mob-card-trigger space-y-1.5"
             role="button"
             tabindex="0"
-            data-actech-mob-open="${idx}"
-            aria-label="Abrir detalhes completos de ${m.role}"
+            data-actech-mob-open="${h}"
+            aria-label="Abrir detalhes completos de ${p.role}"
           >
-            <div class="inline-flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.13em] font-semibold" style="color:${m.accent};">
-              ${m.isFuture ? '<span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span>' : ''}
-              <span>${m.num} // ${m.period}</span>
+            <div class="inline-flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.13em] font-semibold" style="color:${p.accent};">
+              ${p.isFuture?'<span class="w-1.5 h-1.5 rounded-full bg-limeTech acad-node-pulse"></span>':""}
+              <span>${p.num} // ${p.period}</span>
             </div>
-            <h3 class="font-display text-lg sm:text-xl font-bold text-ink leading-snug">${m.role}</h3>
-            <p class="text-[13px] sm:text-sm text-ink/78 leading-relaxed">${m.desc}</p>
+            <h3 class="font-display text-lg sm:text-xl font-bold text-ink leading-snug">${p.role}</h3>
+            <p class="text-[13px] sm:text-sm text-ink/[0.78] leading-relaxed">${p.desc}</p>
             <div class="flex flex-wrap items-center gap-1.5 pt-1">
-              ${m.tags.slice(0, 4).map((t) => `<span class="px-2 py-0.5 rounded bg-white/[0.05] border border-white/10 font-mono text-[9.5px] text-ink/80">${t}</span>`).join('')}
-              <span class="actech-callout-more !mt-0 ml-0.5" style="--node-accent:${m.accent}; color:${m.accent}; border-color:${m.accent}66;">
+              ${p.tags.slice(0,4).map(Y=>`<span class="px-2 py-0.5 rounded bg-white/[0.05] border border-white/10 font-mono text-[9.5px] text-ink/80">${Y}</span>`).join("")}
+              <span class="actech-callout-more !mt-0 ml-0.5" style="--node-accent:${p.accent}; color:${p.accent}; border-color:${p.accent}66;">
                 <span>Ler detalhes</span>
                 <span aria-hidden="true">↗</span>
               </span>
             </div>
           </div>
         </article>
-      `).join('');
-
-      mobileItems.length = 0;
-      mobNodesEl.querySelectorAll('[data-actech-mob-item]').forEach((el) => mobileItems.push(el));
-      mobNodesEl.querySelectorAll('[data-actech-mob-open]').forEach((el) => {
-        el.addEventListener('click', () => {
-          openActechModal(Number(el.getAttribute('data-actech-mob-open')));
-        });
-        el.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            openActechModal(Number(el.getAttribute('data-actech-mob-open')));
-          }
-        });
-      });
-    }
-
-    function syncUIState(focusIdx, progressVal) {
-      const m = MILESTONES[focusIdx] || MILESTONES[0];
-
-      desktopNodes.forEach((el, idx) => {
-        const reached = prefersReducedMotion || progressVal >= MILESTONES[idx].reachAt - 0.005;
-        el.setAttribute('data-reached', reached ? 'true' : 'false');
-        el.setAttribute('data-active', idx === focusIdx ? 'true' : 'false');
-      });
-
-      dockStepButtons.forEach((btn, idx) => {
-        btn.setAttribute('aria-selected', idx === focusIdx ? 'true' : 'false');
-      });
-
-      if (dockMetaEl) {
-        dockMetaEl.innerHTML = m.tags.slice(0, 4)
-          .map((t) => `<span class="px-2 py-0.5 rounded bg-white/[0.045] border border-white/10 font-mono text-[9.5px] text-ink/80 whitespace-nowrap">${t}</span>`)
-          .join('');
-      }
-
-      const readBtn = document.getElementById('actech-dock-read-btn');
-      if (readBtn) {
-        readBtn.style.setProperty('--case-accent', m.accent);
-      }
-
-      dockCaseButtons.forEach((btn) => {
-        const targetMilestone = Number(btn.getAttribute('data-actech-case-idx'));
-        btn.setAttribute('data-highlighted', targetMilestone === focusIdx ? 'true' : 'false');
-      });
-
-      if (readoutEl) {
-        readoutEl.textContent = `ETAPA ${m.num} / 0${MILESTONES.length}`;
-      }
-    }
-
-    function paintDesktop(progress) {
-      if (!activePath || !bloomPath) return;
-      if (!ensurePathMeasured()) return;
-
-      const clamped = Math.max(0.008, Math.min(1, progress));
-      const dashOffset = PATH_UNITS * (1 - clamped);
-      activePath.style.strokeDashoffset = String(dashOffset);
-      bloomPath.style.strokeDashoffset = String(dashOffset);
-
-      const pt = activePath.getPointAtLength(clamped * totalLen);
-      const px = (pt.x / VIEWBOX_W) * 100;
-      const py = (pt.y / VIEWBOX_H) * 100;
-
-      if (sparkEl) {
-        sparkEl.style.left = `${px}%`;
-        sparkEl.style.top = `${py}%`;
-        sparkEl.setAttribute('data-visible', clamped > 0.015 ? 'true' : 'false');
-      }
-
-      if (stickyEl) {
-        stickyEl.style.setProperty('--beam-x', `${px}%`);
-        stickyEl.style.setProperty('--beam-y', `${py}%`);
-      }
-
-      let derivedIdx = 0;
-      for (let i = MILESTONES.length - 1; i >= 0; i--) {
-        if (clamped >= MILESTONES[i].reachAt - 0.005) {
-          derivedIdx = i;
-          break;
-        }
-      }
-      activeIdx = derivedIdx;
-      const displayIdx = hoveredIdx !== null ? hoveredIdx : activeIdx;
-      syncUIState(displayIdx, clamped);
-    }
-
-    function updateMobileScroll() {
-      if (!mobTimelineEl || !mobBeamEl) return;
-      if (prefersReducedMotion) {
-        mobBeamEl.style.transform = 'scaleY(1)';
-        if (mobSparkEl) mobSparkEl.style.top = '100%';
-        mobileItems.forEach((el) => el.setAttribute('data-reached', 'true'));
-        return;
-      }
-      const rect = mobTimelineEl.getBoundingClientRect();
-      const vh = window.innerHeight || 800;
-      const anchorY = vh * 0.62;
-      const raw = (anchorY - rect.top) / Math.max(1, rect.height);
-      const p = Math.max(0.06, Math.min(1, raw));
-      mobBeamEl.style.transform = `scaleY(${p})`;
-      if (mobSparkEl) mobSparkEl.style.top = `${p * 100}%`;
-
-      mobileItems.forEach((el, idx) => {
-        const itemRect = el.getBoundingClientRect();
-        const reached = idx === 0 || itemRect.top <= anchorY + 26 || p >= 0.96;
-        el.setAttribute('data-reached', reached ? 'true' : 'false');
-      });
-    }
-
-    function computeDesktopTarget() {
-      if (prefersReducedMotion) return 1;
-      if (!trackEl) return 0.14;
-      const rect = trackEl.getBoundingClientRect();
-      const vh = window.innerHeight || 900;
-      const topOffset = 56;
-      const travel = Math.max(1, rect.height - (vh - topOffset));
-
-      if (rect.top > topOffset) {
-        const entryStart = vh * 0.72;
-        const entryRatio = Math.max(0, Math.min(1, (entryStart - rect.top) / Math.max(1, entryStart - topOffset)));
-        return 0.03 + entryRatio * 0.11;
-      }
-      const scrolled = topOffset - rect.top;
-      const stickyRatio = Math.max(0, Math.min(1, scrolled / travel));
-      return 0.14 + stickyRatio * 0.86;
-    }
-
-    function tick() {
-      rafId = null;
-      if (document.body.classList.contains('is-modal-open')) return;
-
-      if (window.innerWidth >= 1024) {
-        targetProgress = computeDesktopTarget();
-        const diff = targetProgress - currentProgress;
-        if (Math.abs(diff) < 0.0005 || prefersReducedMotion) {
-          currentProgress = targetProgress;
-          paintDesktop(currentProgress);
-        } else {
-          currentProgress += diff * 0.16;
-          paintDesktop(currentProgress);
-          rafId = requestAnimationFrame(tick);
-        }
-      } else {
-        updateMobileScroll();
-      }
-    }
-
-    function requestUpdate() {
-      if (!isNearViewport && window.innerWidth >= 1024) return;
-      if (!rafId) rafId = requestAnimationFrame(tick);
-    }
-
-    buildDesktopDOM();
-    buildMobileDOM();
-
-    if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver((entries) => {
-        isNearViewport = entries.some((en) => en.isIntersecting);
-        if (isNearViewport) {
-          ensurePathMeasured();
-          requestUpdate();
-        }
-      }, { rootMargin: '260px 0px' });
-      io.observe(sectionEl);
-    }
-
-    window.addEventListener('scroll', requestUpdate, { passive: true });
-    window.addEventListener('resize', () => {
-      totalLen = 0;
-      ensurePathMeasured();
-      requestUpdate();
-    }, { passive: true });
-
-    // Pintura inicial imediata após layout
-    requestAnimationFrame(() => {
-      ensurePathMeasured();
-      if (window.innerWidth >= 1024) {
-        currentProgress = computeDesktopTarget();
-        targetProgress = currentProgress;
-        paintDesktop(currentProgress);
-      } else {
-        updateMobileScroll();
-      }
-    });
-  })();
-
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('[data-iris-card-bit]')) return;
-    const byIdx = e.target.closest('[data-open-project]');
-    if (byIdx) { openCaseModal(Number(byIdx.getAttribute('data-open-project'))); return; }
-    const byId = e.target.closest('[data-open-project-by-id]');
-    if (byId) {
-      const targetId = byId.getAttribute('data-open-project-by-id');
-      const found = PROJECTS.findIndex((p) => p.id === targetId);
-      if (found >= 0) {
-        openCaseModal(found);
-      } else if (EXTRA_CASES[targetId]) {
-        openCaseModal(EXTRA_CASES[targetId]);
-      }
-    }
-  });
-
-  /* ==========================================================================
-     14. MÓDULOS 3D INTERATIVOS NOS DOSSIÊS DE CASE
-     ========================================================================== */
-
-  let modalCleanups = [];
-  function runModalCleanups() {
-    modalCleanups.forEach((fn) => {
-      try { fn(); } catch {}
-    });
-    modalCleanups = [];
-  }
-
-  // Torre arquitetural 3D + narrativa estruturada (Problema → O que construí → Resultado antes/depois)
-  function buildIsometricWidgetHTML(widgetId, eyebrow, heading, project, rightExtra = '') {
-    const accent = project.accent || '#C6F135';
-    const isConcept = Boolean(project.isConcept);
-    const step1Title = isConcept ? '01 // DESAFIO DO HACKATHON' : '01 // PROBLEMA';
-    const step2Title = isConcept
-      ? '02 // ATUAÇÃO NA IDEAÇÃO'
-      : project.id === 'iris'
-        ? '02 // ATUAÇÃO NA SOLUÇÃO'
-        : '02 // O QUE CONSTRUÍ';
-    const resultTitle = isConcept
-      ? '03 // CONCEITO PROPOSTO'
-      : project.resultLabel === 'RESULTADO //'
-        ? '03 // RESULTADO (ANTES / DEPOIS)'
-        : '03 // ENTREGA (ANTES / DEPOIS)';
-    const beforeLabel = isConcept ? 'Cenário' : 'Antes';
-    const afterLabel = isConcept ? 'Proposta' : 'Depois';
-    const metricBadge = project.metric
-      ? `<div class="pt-1.5"><span class="inline-flex items-center px-2.5 py-1 rounded-md bg-graphite border hairline-dark font-mono text-[10px] font-semibold" style="color:${accent};">${project.metric}</span></div>`
-      : '';
-    return `
+      `).join(""),u.length=0,B.querySelectorAll("[data-actech-mob-item]").forEach(p=>u.push(p)),B.querySelectorAll("[data-actech-mob-open]").forEach(p=>{p.addEventListener("click",()=>{j(Number(p.getAttribute("data-actech-mob-open")))}),p.addEventListener("keydown",h=>{(h.key==="Enter"||h.key===" ")&&(h.preventDefault(),j(Number(p.getAttribute("data-actech-mob-open"))))})}))}function ie(p,h){const Y=w[p]||w[0];b.forEach((X,te)=>{const le=R||h>=w[te].reachAt-.005;X.setAttribute("data-reached",le?"true":"false"),X.setAttribute("data-active",te===p?"true":"false")}),E.forEach((X,te)=>{X.setAttribute("aria-selected",te===p?"true":"false")}),g&&(g.innerHTML=Y.tags.slice(0,4).map(X=>`<span class="px-2 py-0.5 rounded bg-white/[0.045] border border-white/10 font-mono text-[9.5px] text-ink/80 whitespace-nowrap">${X}</span>`).join(""));const _=document.getElementById("actech-dock-read-btn");_&&_.style.setProperty("--case-accent",Y.accent),c.forEach(X=>{const te=Number(X.getAttribute("data-actech-case-idx"));X.setAttribute("data-highlighted",te===p?"true":"false")}),T&&(T.textContent=`ETAPA ${Y.num} / 0${w.length}`)}function he(p){if(!a||!i||!ee())return;const h=Math.max(.008,Math.min(1,p)),Y=H*(1-h);a.style.strokeDashoffset=String(Y),i.style.strokeDashoffset=String(Y);const _=a.getPointAtLength(h*O),X=_.x/W*100,te=_.y/J*100;n&&(n.style.left=`${X}%`,n.style.top=`${te}%`,n.setAttribute("data-visible",h>.015?"true":"false")),o&&(o.style.setProperty("--beam-x",`${X}%`),o.style.setProperty("--beam-y",`${te}%`));let le=0;for(let ve=w.length-1;ve>=0;ve--)if(h>=w[ve].reachAt-.005){le=ve;break}f=le,ie($!==null?$:f,h)}function Be(){if(!A||!M)return;if(R){M.style.transform="scaleY(1)",q&&(q.style.top="100%"),u.forEach(X=>X.setAttribute("data-reached","true"));return}const p=A.getBoundingClientRect(),h=(window.innerHeight||800)*.62,Y=(h-p.top)/Math.max(1,p.height),_=Math.max(.06,Math.min(1,Y));M.style.transform=`scaleY(${_})`,q&&(q.style.top=`${_*100}%`),u.forEach((X,te)=>{const le=X.getBoundingClientRect(),ve=te===0||le.top<=h+26||_>=.96;X.setAttribute("data-reached",ve?"true":"false")})}function _e(){if(R)return 1;if(!t)return .14;const p=t.getBoundingClientRect(),h=window.innerHeight||900,Y=56,_=Math.max(1,p.height-(h-Y));if(p.top>Y){const te=h*.72;return .03+Math.max(0,Math.min(1,(te-p.top)/Math.max(1,te-Y)))*.11}const X=Y-p.top;return .14+Math.max(0,Math.min(1,X/_))*.86}function Ve(){if(N=null,!document.body.classList.contains("is-modal-open"))if(window.innerWidth>=1024){m=_e();const p=m-v;Math.abs(p)<5e-4||R?(v=m,he(v)):(v+=p*.16,he(v),N=requestAnimationFrame(Ve))}else Be()}function V(){!l&&window.innerWidth>=1024||N||(N=requestAnimationFrame(Ve))}ae(),Ie(),"IntersectionObserver"in window&&new IntersectionObserver(p=>{l=p.some(h=>h.isIntersecting),l&&(ee(),V())},{rootMargin:"260px 0px"}).observe(e),window.addEventListener("scroll",V,{passive:!0}),window.addEventListener("resize",()=>{O=0,ee(),V()},{passive:!0}),requestAnimationFrame(()=>{ee(),window.innerWidth>=1024?(v=_e(),m=v,he(v)):Be()})})(),document.addEventListener("click",e=>{const t=e.target.closest("[data-open-project]");if(t){Se(Number(t.getAttribute("data-open-project")));return}const o=e.target.closest("[data-open-project-by-id]");if(o){const a=o.getAttribute("data-open-project-by-id"),i=Q.findIndex(n=>n.id===a);i>=0?Se(i):It[a]&&Se(It[a])}});let Xe=[];function zt(){Xe.forEach(e=>{try{e()}catch{}}),Xe=[]}function Je(e,t,o,a,i=""){const n=a.accent||"#C6F135",s=!!a.isConcept,d=s?"01 // DESAFIO DO HACKATHON":"01 // PROBLEMA",g=s?"02 // ATUAÇÃO NA IDEAÇÃO":a.id==="iris"?"02 // ATUAÇÃO NA SOLUÇÃO":"02 // O QUE CONSTRUÍ",y=s?"03 // CONCEITO PROPOSTO":a.resultLabel==="RESULTADO //"?"03 // RESULTADO (ANTES / DEPOIS)":"03 // ENTREGA (ANTES / DEPOIS)",T=s?"Cenário":"Antes",A=s?"Proposta":"Depois",B=a.metric?`<div class="pt-1.5"><span class="inline-flex items-center px-2.5 py-1 rounded-md bg-graphite border hairline-dark font-mono text-[10px] font-semibold" style="color:${n};">${a.metric}</span></div>`:"";return`
       <div class="rounded-2xl bg-graphite border hairline-dark p-4 sm:p-7 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b hairline-dark pb-4">
           <div>
-            <div class="font-mono text-[10.5px] uppercase tracking-[0.14em] font-semibold" style="color:${accent};">${eyebrow}</div>
-            <h4 class="font-display text-lg sm:text-xl font-bold text-ink mt-1">${heading}</h4>
+            <div class="font-mono text-[10.5px] uppercase tracking-[0.14em] font-semibold" style="color:${n};">${t}</div>
+            <h4 class="font-display text-lg sm:text-xl font-bold text-ink mt-1">${o}</h4>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            ${rightExtra}
+            ${i}
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           <!-- Esquerda: Torre 3D interativa em camadas -->
           <div class="lg:col-span-6 flex">
-            <div id="${widgetId}-iso-stage" class="iso-stage w-full">
+            <div id="${e}-iso-stage" class="iso-stage w-full">
               <div class="iso-stage__grid" aria-hidden="true"></div>
               <div class="iso-stage__hud">
                 <div class="flex items-center gap-2">
-                  <span id="${widgetId}-counter" class="px-2 py-0.5 rounded bg-carbon/90 border border-limeTech/40 font-mono text-[9.5px] font-semibold text-limeTech tabular-nums">01/04</span>
+                  <span id="${e}-counter" class="px-2 py-0.5 rounded bg-carbon/90 border border-limeTech/40 font-mono text-[9.5px] font-semibold text-limeTech tabular-nums">01/04</span>
                   <span class="font-mono text-[9.5px] uppercase tracking-widest text-muted hidden sm:inline">FLUXO 3D · ARRASTE</span>
                 </div>
                 <div class="iso-live-pill" aria-hidden="true">
@@ -2902,15 +570,15 @@
                 </div>
               </div>
 
-              <div id="${widgetId}-iso-stack" class="iso-stack" role="region" aria-label="${heading}"></div>
+              <div id="${e}-iso-stack" class="iso-stack" role="region" aria-label="${o}"></div>
 
-              <div id="${widgetId}-live-note" class="iso-stage__readout">
+              <div id="${e}-live-note" class="iso-stage__readout">
                 <span class="text-limeTech font-semibold truncate">01</span>
                 <span class="truncate">Carregando fluxo...</span>
               </div>
 
               <div class="iso-stage__progress" aria-hidden="true">
-                <div id="${widgetId}-progress-bar" class="iso-stage__progress-fill"></div>
+                <div id="${e}-progress-bar" class="iso-stage__progress-fill"></div>
               </div>
             </div>
           </div>
@@ -2919,115 +587,50 @@
           <div class="lg:col-span-6 flex flex-col justify-between gap-3">
             <article class="dossier-narrative-card p-4 sm:p-5 rounded-xl bg-carbon border hairline-dark border-l-2 border-l-[#F59E0B]/85 space-y-1.5 flex-1 flex flex-col justify-center">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[10px] uppercase tracking-widest text-[#F59E0B] font-semibold">${step1Title}</span>
+                <span class="font-mono text-[10px] uppercase tracking-widest text-[#F59E0B] font-semibold">${d}</span>
                 <svg class="w-3.5 h-3.5 text-[#F59E0B]/85 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.3 3.8L2.8 17a2 2 0 001.7 3h15a2 2 0 001.7-3L13.7 3.8a2 2 0 00-3.4 0z" />
                 </svg>
               </div>
-              <p class="text-xs sm:text-[13.5px] text-ink/85 leading-relaxed">${project.problem}</p>
+              <p class="text-xs sm:text-[13.5px] text-ink/85 leading-relaxed">${a.problem}</p>
             </article>
 
             <article class="dossier-narrative-card p-4 sm:p-5 rounded-xl bg-carbon border hairline-dark border-l-2 border-l-[#38BDF8]/85 space-y-1.5 flex-1 flex flex-col justify-center">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[10px] uppercase tracking-widest text-[#38BDF8] font-semibold">${step2Title}</span>
+                <span class="font-mono text-[10px] uppercase tracking-widest text-[#38BDF8] font-semibold">${g}</span>
                 <svg class="w-3.5 h-3.5 text-[#38BDF8]/85 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-4 3 4 3m8-6l4 3-4 3M14 5l-4 14" />
                 </svg>
               </div>
-              <p class="text-xs sm:text-[13.5px] text-ink/90 leading-relaxed">${project.built}</p>
+              <p class="text-xs sm:text-[13.5px] text-ink/90 leading-relaxed">${a.built}</p>
             </article>
 
-            <article class="dossier-narrative-card p-4 sm:p-5 rounded-xl bg-carbon border hairline-dark border-l-2 space-y-2.5 flex-1 flex flex-col justify-center" style="border-left-color:${accent};">
+            <article class="dossier-narrative-card p-4 sm:p-5 rounded-xl bg-carbon border hairline-dark border-l-2 space-y-2.5 flex-1 flex flex-col justify-center" style="border-left-color:${n};">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[10px] uppercase tracking-widest font-semibold" style="color:${accent};">${resultTitle}</span>
-                <svg class="w-3.5 h-3.5 shrink-0" style="color:${accent};" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                <span class="font-mono text-[10px] uppercase tracking-widest font-semibold" style="color:${n};">${y}</span>
+                <svg class="w-3.5 h-3.5 shrink-0" style="color:${n};" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs leading-relaxed">
                 <div class="p-2.5 rounded-lg bg-graphite/80 border hairline-dark space-y-1">
-                  <div class="font-mono text-[9.5px] uppercase tracking-wider text-muted">${beforeLabel}</div>
-                  <p class="text-ink/80">${project.before}</p>
+                  <div class="font-mono text-[9.5px] uppercase tracking-wider text-muted">${T}</div>
+                  <p class="text-ink/80">${a.before}</p>
                 </div>
-                <div class="p-2.5 rounded-lg bg-graphite/80 border space-y-1" style="border-color:color-mix(in srgb, ${accent} 38%, transparent);">
-                  <div class="font-mono text-[9.5px] uppercase tracking-wider font-semibold" style="color:${accent};">${afterLabel}</div>
-                  <p class="text-ink/95">${project.after}</p>
+                <div class="p-2.5 rounded-lg bg-graphite/80 border space-y-1" style="border-color:color-mix(in srgb, ${n} 38%, transparent);">
+                  <div class="font-mono text-[9.5px] uppercase tracking-wider font-semibold" style="color:${n};">${A}</div>
+                  <p class="text-ink/95">${a.after}</p>
                 </div>
               </div>
-              ${metricBadge}
+              ${B}
             </article>
           </div>
         </div>
       </div>
-    `;
-  }
-
-  function bindIsometricWidget(widgetId, initialLayers, tagPrefix) {
-    const stageEl = document.getElementById(`${widgetId}-iso-stage`);
-    const stackEl = document.getElementById(`${widgetId}-iso-stack`);
-    const gridEl = stageEl ? stageEl.querySelector('.iso-stage__grid') : null;
-    const counterEl = document.getElementById(`${widgetId}-counter`);
-    const liveNoteEl = document.getElementById(`${widgetId}-live-note`);
-    const progressFill = document.getElementById(`${widgetId}-progress-bar`);
-    if (!stageEl || !stackEl) return null;
-
-    const AUTO_MS = 3200;
-    let layers = initialLayers;
-    let activeIdx = 0;
-    let autoTimer = null;
-    let plates = [];
-    let spineTicks = [];
-    let spineBeaconEl = null;
-    let spineSyncEl = null;
-    let suppressClickUntil = 0;
-
-    function getStepMetrics() {
-      const total = layers.length;
-      const dense = total > 4;
-      const stepY = dense ? 74 : 84;
-      return { total, dense, stepY, spanH: (total - 1) * stepY };
-    }
-
-    function restartProgressBar() {
-      if (!progressFill) return;
-      progressFill.classList.remove('is-running');
-      progressFill.style.animationDuration = `${AUTO_MS}ms`;
-      if (prefersReducedMotion) return;
-      void progressFill.offsetWidth;
-      progressFill.classList.add('is-running');
-    }
-
-    function startAutoLoop() {
-      if (autoTimer) {
-        clearInterval(autoTimer);
-        autoTimer = null;
-      }
-      if (prefersReducedMotion) return;
-      restartProgressBar();
-      autoTimer = setInterval(() => select(activeIdx + 1), AUTO_MS);
-    }
-
-    function buildPersistentNodes() {
-      const { total, dense, stepY, spanH } = getStepMetrics();
-      stageEl.setAttribute('data-dense', String(dense));
-
-      const ticksHtml = layers
-        .map((_, i) => `<span class="iso-spine__tick" data-tick-idx="${i}" style="top:${i * stepY}px;"></span>`)
-        .join('');
-
-      stackEl.innerHTML =
-        `<div class="iso-spine" style="height:${spanH}px;" aria-hidden="true">` +
-          `<div class="iso-spine__pulse"></div>` +
-          ticksHtml +
-          `<div class="iso-spine__sync"></div>` +
-          `<div class="iso-spine__beacon"></div>` +
-        `</div>` +
-        layers
-          .map(
-            (l, i) => `
+    `}function Ze(e,t,o){const a=document.getElementById(`${e}-iso-stage`),i=document.getElementById(`${e}-iso-stack`),n=a?a.querySelector(".iso-stage__grid"):null,s=document.getElementById(`${e}-counter`),d=document.getElementById(`${e}-live-note`),g=document.getElementById(`${e}-progress-bar`);if(!a||!i)return;const y=3200,T=t;let A=0,B=null,M=[],q=[],r=null,x=null,I=0;function k(){const H=T.length,w=H>4,F=w?74:84;return{total:H,dense:w,stepY:F,spanH:(H-1)*F}}function C(){g&&(g.classList.remove("is-running"),g.style.animationDuration=`${y}ms`,!R&&(g.offsetWidth,g.classList.add("is-running")))}function z(){B&&(clearInterval(B),B=null),!R&&(C(),B=setInterval(()=>{document.hidden||U(A+1)},y))}function S(){const{total:H,dense:w,stepY:F,spanH:O}=k();a.setAttribute("data-dense",String(w));const v=T.map((m,f)=>`<span class="iso-spine__tick" data-tick-idx="${f}" style="top:${f*F}px;"></span>`).join("");i.innerHTML=`<div class="iso-spine" style="height:${O}px;" aria-hidden="true"><div class="iso-spine__pulse"></div>`+v+'<div class="iso-spine__sync"></div><div class="iso-spine__beacon"></div></div>'+T.map((m,f)=>`
             <button
               type="button"
-              data-iso-idx="${i}"
+              data-iso-idx="${f}"
               data-active="false"
               class="iso-plate"
             >
@@ -3038,314 +641,21 @@
               <span class="iso-plate__specular" aria-hidden="true"></span>
               <div class="iso-plate__content">
                 <div class="iso-plate__left">
-                  <span class="iso-plate__badge">${l.code}</span>
+                  <span class="iso-plate__badge">${m.code}</span>
                   <div class="iso-plate__titles">
-                    <span class="iso-plate__name">${l.name}</span>
-                    <span class="iso-plate__tech">${l.tech}</span>
+                    <span class="iso-plate__name">${m.name}</span>
+                    <span class="iso-plate__tech">${m.tech}</span>
                   </div>
                 </div>
                 <div class="iso-plate__right">
-                  <span class="iso-plate__code">${tagPrefix}</span>
+                  <span class="iso-plate__code">${o}</span>
                   <span class="iso-plate__dot" aria-hidden="true"></span>
                 </div>
               </div>
-            </button>`
-          )
-          .join('');
-
-      plates = Array.from(stackEl.querySelectorAll('.iso-plate'));
-      spineTicks = Array.from(stackEl.querySelectorAll('.iso-spine__tick'));
-      spineBeaconEl = stackEl.querySelector('.iso-spine__beacon');
-      spineSyncEl = stackEl.querySelector('.iso-spine__sync');
-
-      plates.forEach((pEl) => {
-        pEl.addEventListener('click', (e) => {
-          if (performance.now() < suppressClickUntil) {
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
-          select(Number(pEl.getAttribute('data-iso-idx')));
-          startAutoLoop();
-        });
-      });
-
-      if (counterEl) counterEl.textContent = `01/${String(total).padStart(2, '0')}`;
-    }
-
-    function select(idx) {
-      activeIdx = (idx + layers.length) % layers.length;
-      const { total, stepY } = getStepMetrics();
-      const mid = (total - 1) / 2;
-
-      plates.forEach((plate, i) => {
-        const isAct = i === activeIdx;
-        const baseY = (i - mid) * stepY;
-
-        let tx = 0;
-        let ty = baseY;
-        let tz = 0;
-        let sc = 0.975;
-        let op = 0.84;
-
-        if (isAct) {
-          tx = 14;
-          ty = baseY;
-          tz = 18;
-          sc = 1;
-          op = 1;
-        } else if (i < activeIdx) {
-          ty = baseY - 5;
-          tz = -4;
-          op = 0.74;
-        } else {
-          ty = baseY + 5;
-          tz = -4;
-          op = 0.74;
-        }
-
-        plate.setAttribute('data-active', String(isAct));
-        plate.style.setProperty('--plate-x', `${tx}px`);
-        plate.style.setProperty('--plate-y', `${ty.toFixed(1)}px`);
-        plate.style.setProperty('--plate-z', `${tz}px`);
-        plate.style.setProperty('--plate-s', String(sc));
-        plate.style.setProperty('--plate-op', String(op));
-        plate.style.zIndex = String(isAct ? 30 : 10 + i);
-      });
-
-      const beaconY = activeIdx * stepY;
-      spineTicks.forEach((tick, i) => {
-        tick.classList.toggle('is-active', i === activeIdx);
-        tick.classList.toggle('is-passed', i < activeIdx);
-      });
-      if (spineBeaconEl) {
-        spineBeaconEl.style.transform = `translate3d(-50%, ${beaconY.toFixed(1)}px, 0)`;
-      }
-      if (spineSyncEl && !prefersReducedMotion) {
-        spineSyncEl.style.setProperty('--sync-y', `${beaconY.toFixed(1)}px`);
-        spineSyncEl.classList.remove('is-firing');
-        void spineSyncEl.offsetWidth;
-        spineSyncEl.classList.add('is-firing');
-      }
-
-      if (counterEl) {
-        counterEl.textContent = `${String(activeIdx + 1).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
-      }
-
-      const cur = layers[activeIdx];
-      if (liveNoteEl && cur) {
-        liveNoteEl.innerHTML = `
-          <span class="text-limeTech font-semibold shrink-0">${tagPrefix} ${cur.code}</span>
-          <span class="text-ink/85 truncate">${cur.io}</span>
-        `;
-      }
-
-      restartProgressBar();
-    }
-
-    let orbitRaf = null;
-    const cleanups = [];
-
-    if (!prefersReducedMotion) {
-      const getBasePose = () => {
-        const compact = window.innerWidth <= 640;
-        return { rx: compact ? 4 : 6, ry: compact ? -6 : -10 };
-      };
-      let pose = getBasePose();
-      let dragRx = 0, dragRy = 0;
-      let hoverRx = 0, hoverRy = 0;
-      let velRx = 0, velRy = 0;
-      let curRx = pose.rx, curRy = pose.ry;
-
-      let pointerActive = false;
-      let activePointerId = null;
-      let didDrag = false;
-      let startX = 0, startY = 0;
-      let lastX = 0, lastY = 0;
-
-      function applyOrbitTransform() {
-        stackEl.style.transform = `rotateX(${curRx.toFixed(2)}deg) rotateY(${curRy.toFixed(2)}deg)`;
-        if (gridEl) {
-          gridEl.style.transform = `rotateX(${(62 + (curRx - pose.rx) * 0.4).toFixed(2)}deg) rotateZ(${(-14 + (curRy - pose.ry) * 0.35).toFixed(2)}deg) translateZ(-130px)`;
-        }
-        const specPos = clamp(50 + (curRy - pose.ry) * 1.6, 10, 90);
-        stackEl.style.setProperty('--iso-spec-pos', `${specPos.toFixed(1)}%`);
-      }
-
-      function tickOrbit() {
-        if (!pointerActive && (Math.abs(velRx) > 0.015 || Math.abs(velRy) > 0.015)) {
-          dragRx = clamp(dragRx + velRx, -16 - pose.rx, 24 - pose.rx);
-          dragRy = clamp(dragRy + velRy, -32 - pose.ry, 16 - pose.ry);
-          velRx *= 0.88;
-          velRy *= 0.88;
-        }
-
-        const tgtRx = clamp(pose.rx + dragRx + hoverRx, -16, 24);
-        const tgtRy = clamp(pose.ry + dragRy + hoverRy, -32, 16);
-        const factor = pointerActive ? 0.24 : 0.10;
-        curRx += (tgtRx - curRx) * factor;
-        curRy += (tgtRy - curRy) * factor;
-        applyOrbitTransform();
-
-        const moving =
-          pointerActive ||
-          Math.abs(tgtRx - curRx) > 0.02 ||
-          Math.abs(tgtRy - curRy) > 0.02 ||
-          Math.abs(velRx) > 0.015 ||
-          Math.abs(velRy) > 0.015;
-
-        if (moving) {
-          orbitRaf = requestAnimationFrame(tickOrbit);
-        } else {
-          curRx = tgtRx;
-          curRy = tgtRy;
-          velRx = velRy = 0;
-          applyOrbitTransform();
-          orbitRaf = null;
-        }
-      }
-
-      function kickOrbit() {
-        if (!orbitRaf) orbitRaf = requestAnimationFrame(tickOrbit);
-      }
-
-      const onPointerDown = (e) => {
-        if (e.button && e.button !== 0) return;
-        pointerActive = true;
-        activePointerId = e.pointerId;
-        didDrag = false;
-        startX = lastX = e.clientX;
-        startY = lastY = e.clientY;
-        velRx = velRy = 0;
-      };
-
-      const onPointerMove = (e) => {
-        if (pointerActive && e.pointerId === activePointerId) {
-          const dx = e.clientX - lastX;
-          const dy = e.clientY - lastY;
-          lastX = e.clientX;
-          lastY = e.clientY;
-
-          if (!didDrag && Math.hypot(e.clientX - startX, e.clientY - startY) > 5) {
-            didDrag = true;
-            stageEl.classList.add('is-dragging');
-            try { stageEl.setPointerCapture(e.pointerId); } catch {}
-          }
-
-          if (didDrag) {
-            const dRy = dx * 0.25;
-            const dRx = -dy * 0.20;
-            dragRy = clamp(dragRy + dRy, -32 - pose.ry, 16 - pose.ry);
-            dragRx = clamp(dragRx + dRx, -16 - pose.rx, 24 - pose.rx);
-            velRy = dRy * 0.45;
-            velRx = dRx * 0.45;
-            kickOrbit();
-          }
-          return;
-        }
-
-        if (isFinePointer && canHover && e.pointerType === 'mouse' && !pointerActive && !isLowSpec) {
-          if (!cachedRect) cachedRect = stageEl.getBoundingClientRect();
-          const nx = clamp((e.clientX - cachedRect.left) / cachedRect.width - 0.5, -0.5, 0.5);
-          const ny = clamp((e.clientY - cachedRect.top) / cachedRect.height - 0.5, -0.5, 0.5);
-          hoverRx = -ny * 5;
-          hoverRy = nx * 7;
-          kickOrbit();
-        }
-      };
-
-      let cachedRect = null;
-      const onStageEnter = () => { cachedRect = stageEl.getBoundingClientRect(); };
-
-      const finishDrag = (e) => {
-        if (!pointerActive || (e && e.pointerId !== activePointerId)) return;
-        pointerActive = false;
-        activePointerId = null;
-        if (didDrag) {
-          suppressClickUntil = performance.now() + 240;
-          stageEl.classList.remove('is-dragging');
-          try { if (e && stageEl.hasPointerCapture(e.pointerId)) stageEl.releasePointerCapture(e.pointerId); } catch {}
-          kickOrbit();
-        }
-      };
-
-      const onStageLeave = () => {
-        cachedRect = null;
-        hoverRx = 0;
-        hoverRy = 0;
-        if (!pointerActive) kickOrbit();
-      };
-
-      const onDoubleClick = () => {
-        dragRx = dragRy = velRx = velRy = 0;
-        kickOrbit();
-      };
-
-      const onResize = () => {
-        cachedRect = null;
-        pose = getBasePose();
-        kickOrbit();
-      };
-
-      const onWindowMove = (e) => { if (pointerActive) onPointerMove(e); };
-
-      stageEl.addEventListener('pointerenter', onStageEnter, { passive: true });
-      stageEl.addEventListener('pointerdown', onPointerDown);
-      stageEl.addEventListener('pointermove', onPointerMove, { passive: true });
-      stageEl.addEventListener('pointerleave', onStageLeave);
-      stageEl.addEventListener('dblclick', onDoubleClick);
-      window.addEventListener('pointermove', onWindowMove, { passive: true });
-      window.addEventListener('pointerup', finishDrag);
-      window.addEventListener('pointercancel', finishDrag);
-      window.addEventListener('resize', onResize);
-
-      cleanups.push(() => {
-        stageEl.removeEventListener('pointerenter', onStageEnter);
-        stageEl.removeEventListener('pointerdown', onPointerDown);
-        stageEl.removeEventListener('pointermove', onPointerMove);
-        stageEl.removeEventListener('pointerleave', onStageLeave);
-        stageEl.removeEventListener('dblclick', onDoubleClick);
-        window.removeEventListener('pointermove', onWindowMove);
-        window.removeEventListener('pointerup', finishDrag);
-        window.removeEventListener('pointercancel', finishDrag);
-        window.removeEventListener('resize', onResize);
-      });
-
-      applyOrbitTransform();
-    }
-
-    modalCleanups.push(() => {
-      if (autoTimer) clearInterval(autoTimer);
-      if (orbitRaf) cancelAnimationFrame(orbitRaf);
-      cleanups.forEach((fn) => { try { fn(); } catch {} });
-    });
-
-    buildPersistentNodes();
-    select(0);
-    startAutoLoop();
-
-    return {
-      updateLayers(newLayers, newPrefix) {
-        layers = newLayers;
-        const pfx = newPrefix || tagPrefix;
-        plates.forEach((plate, i) => {
-          const l = layers[i];
-          if (!l) return;
-          plate.querySelector('.iso-plate__badge').textContent = l.code;
-          plate.querySelector('.iso-plate__code').textContent = pfx;
-          plate.querySelector('.iso-plate__name').textContent = l.name;
-          plate.querySelector('.iso-plate__tech').textContent = l.tech;
-        });
-        tagPrefix = pfx;
-        select(activeIdx);
-        startAutoLoop();
-      }
-    };
-  }
-
-  // PROJETO ÍRIS (ESTÁGIO DE PROTÓTIPOS BIT I ↔ BIT II + FOTO RIW + CAMADAS 3D)
-  function buildIrisInteractiveHTML(project) {
-    return `
+            </button>`).join(""),M=Array.from(i.querySelectorAll(".iso-plate")),q=Array.from(i.querySelectorAll(".iso-spine__tick")),r=i.querySelector(".iso-spine__beacon"),x=i.querySelector(".iso-spine__sync"),M.forEach(m=>{m.addEventListener("click",f=>{if(performance.now()<I){f.preventDefault(),f.stopPropagation();return}U(Number(m.getAttribute("data-iso-idx"))),z()})}),s&&(s.textContent=`01/${String(H).padStart(2,"0")}`)}function U(H){A=(H+T.length)%T.length;const{total:w,stepY:F}=k(),O=(w-1)/2;M.forEach((f,$)=>{const P=$===A,D=($-O)*F;let N=0,l=D,b=0,E=.975,c=.84;P?(N=14,l=D,b=18,E=1,c=1):$<A?(l=D-5,b=-4,c=.74):(l=D+5,b=-4,c=.74),f.setAttribute("data-active",String(P)),f.style.setProperty("--plate-x",`${N}px`),f.style.setProperty("--plate-y",`${l.toFixed(1)}px`),f.style.setProperty("--plate-z",`${b}px`),f.style.setProperty("--plate-s",String(E)),f.style.setProperty("--plate-op",String(c)),f.style.zIndex=String(P?30:10+$)});const v=A*F;q.forEach((f,$)=>{f.classList.toggle("is-active",$===A),f.classList.toggle("is-passed",$<A)}),r&&(r.style.transform=`translate3d(-50%, ${v.toFixed(1)}px, 0)`),x&&!R&&(x.style.setProperty("--sync-y",`${v.toFixed(1)}px`),x.classList.remove("is-firing"),x.offsetWidth,x.classList.add("is-firing")),s&&(s.textContent=`${String(A+1).padStart(2,"0")}/${String(w).padStart(2,"0")}`);const m=T[A];d&&m&&(d.innerHTML=`
+          <span class="text-limeTech font-semibold shrink-0">${o} ${m.code}</span>
+          <span class="text-ink/85 truncate">${m.io}</span>
+        `),C()}let W=null;const J=[];if(!R){let H=function(){i.style.transform=`rotateX(${l.toFixed(2)}deg) rotateY(${b.toFixed(2)}deg)`,n&&(n.style.transform=`rotateX(${(62+(l-v.rx)*.4).toFixed(2)}deg) rotateZ(${(-14+(b-v.ry)*.35).toFixed(2)}deg) translateZ(-130px)`);const V=Z(50+(b-v.ry)*1.6,10,90);i.style.setProperty("--iso-spec-pos",`${V.toFixed(1)}%`)},w=function(){!E&&(Math.abs(D)>.015||Math.abs(N)>.015)&&(m=Z(m+D,-16-v.rx,24-v.rx),f=Z(f+N,-32-v.ry,16-v.ry),D*=.88,N*=.88);const V=Z(v.rx+m+$,-16,24),p=Z(v.ry+f+P,-32,16),h=E?.24:.1;l+=(V-l)*h,b+=(p-b)*h,H(),E||Math.abs(V-l)>.02||Math.abs(p-b)>.02||Math.abs(D)>.015||Math.abs(N)>.015?W=requestAnimationFrame(w):(l=V,b=p,D=N=0,H(),W=null)},F=function(){W||(W=requestAnimationFrame(w))};const O=()=>{const V=window.innerWidth<=640;return{rx:V?4:6,ry:V?-6:-10}};let v=O(),m=0,f=0,$=0,P=0,D=0,N=0,l=v.rx,b=v.ry,E=!1,c=null,u=!1,L=0,j=0,K=0,ee=0;const ne=V=>{V.button&&V.button!==0||(E=!0,c=V.pointerId,u=!1,L=K=V.clientX,j=ee=V.clientY,D=N=0)},re=V=>{if(E&&V.pointerId===c){const p=V.clientX-K,h=V.clientY-ee;if(K=V.clientX,ee=V.clientY,!u&&Math.hypot(V.clientX-L,V.clientY-j)>5){u=!0,a.classList.add("is-dragging");try{a.setPointerCapture(V.pointerId)}catch{}}if(u){const Y=p*.25,_=-h*.2;f=Z(f+Y,-32-v.ry,16-v.ry),m=Z(m+_,-16-v.rx,24-v.rx),N=Y*.45,D=_*.45,F()}return}if(de&&Ee&&V.pointerType==="mouse"&&!E&&!ye){ae||(ae=a.getBoundingClientRect());const p=Z((V.clientX-ae.left)/ae.width-.5,-.5,.5);$=-Z((V.clientY-ae.top)/ae.height-.5,-.5,.5)*5,P=p*7,F()}};let ae=null;const Ie=()=>{ae=a.getBoundingClientRect()},ie=V=>{if(!(!E||V&&V.pointerId!==c)&&(E=!1,c=null,u)){I=performance.now()+240,a.classList.remove("is-dragging");try{V&&a.hasPointerCapture(V.pointerId)&&a.releasePointerCapture(V.pointerId)}catch{}F()}},he=()=>{ae=null,$=0,P=0,E||F()},Be=()=>{m=f=D=N=0,F()},_e=()=>{ae=null,v=O(),F()},Ve=V=>{E&&re(V)};a.addEventListener("pointerenter",Ie,{passive:!0}),a.addEventListener("pointerdown",ne),a.addEventListener("pointermove",re,{passive:!0}),a.addEventListener("pointerleave",he),a.addEventListener("dblclick",Be),window.addEventListener("pointermove",Ve,{passive:!0}),window.addEventListener("pointerup",ie),window.addEventListener("pointercancel",ie),window.addEventListener("resize",_e),J.push(()=>{a.removeEventListener("pointerenter",Ie),a.removeEventListener("pointerdown",ne),a.removeEventListener("pointermove",re),a.removeEventListener("pointerleave",he),a.removeEventListener("dblclick",Be),window.removeEventListener("pointermove",Ve),window.removeEventListener("pointerup",ie),window.removeEventListener("pointercancel",ie),window.removeEventListener("resize",_e)}),H()}Xe.push(()=>{B&&clearInterval(B),W&&cancelAnimationFrame(W),J.forEach(H=>{try{H()}catch{}})}),S(),U(0),z()}function da(e){return`
       <div class="space-y-6">
         <div class="rounded-2xl bg-graphite border hairline-dark p-4 sm:p-7 space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b hairline-dark pb-4">
@@ -3370,21 +680,21 @@
                   <span class="pointer-events-none absolute bottom-2 left-2 w-3.5 h-3.5 reticle-bl specimen-layer-reticle"></span>
                   <span class="pointer-events-none absolute bottom-2 right-2 w-3.5 h-3.5 reticle-br specimen-layer-reticle"></span>
                   <div class="specimen-layer-proto relative w-full h-full flex items-center justify-center">
-                    <img id="modal-specimen-img" src="assets/bit-2.jpg?v=20261124a" alt="Protótipo Bit II do Projeto Íris" class="specimen-img max-h-[94%] max-w-[94%] object-contain select-none" />
+                    <img id="modal-specimen-img" src="assets/bit-2.webp?v=20261130b" alt="Protótipo Bit II do Projeto Íris" width="1107" height="843" decoding="async" class="specimen-img max-h-[94%] max-w-[94%] object-contain select-none" />
                   </div>
                 </div>
               </div>
 
               <div class="grid grid-cols-2 gap-3">
                 <button type="button" data-modal-bit="bit1" data-modal-bit-card="bit1" data-active="false" class="bit-spec-card p-3 rounded-xl bg-carbon border hairline-dark hover:border-limeTech text-left flex items-center gap-3 transition-colors">
-                  <img src="assets/bit-1.jpg?v=20261124a" alt="Protótipo Bit I" class="w-11 h-11 rounded-lg object-contain bg-[#F4F3EF] p-0.5 shrink-0" />
+                  <img src="assets/bit-1.webp?v=20261130b" alt="Protótipo Bit I" width="833" height="999" decoding="async" class="w-11 h-11 rounded-lg object-contain bg-[#F4F3EF] p-0.5 shrink-0" />
                   <div class="min-w-0">
                     <div class="font-mono text-[10px] text-limeTech">REV.01 · ALIM. EXTERNA</div>
                     <div class="font-display text-xs sm:text-sm font-bold text-ink truncate">Bit I · Arduino + Shield</div>
                   </div>
                 </button>
                 <button type="button" data-modal-bit="bit2" data-modal-bit-card="bit2" data-active="true" class="bit-spec-card p-3 rounded-xl bg-carbon border hairline-dark hover:border-limeTech text-left flex items-center gap-3 transition-colors">
-                  <img src="assets/bit-2.jpg?v=20261124a" alt="Protótipo Bit II" class="w-11 h-11 rounded-lg object-contain bg-[#F4F3EF] p-0.5 shrink-0" />
+                  <img src="assets/bit-2.webp?v=20261130b" alt="Protótipo Bit II" width="1107" height="843" decoding="async" class="w-11 h-11 rounded-lg object-contain bg-[#F4F3EF] p-0.5 shrink-0" />
                   <div class="min-w-0">
                     <div class="font-mono text-[10px] text-limeTech">REV.02 · AUTÔNOMO</div>
                     <div class="font-display text-xs sm:text-sm font-bold text-ink truncate">Bit II · Portátil</div>
@@ -3396,7 +706,7 @@
             <div class="lg:col-span-5 flex flex-col justify-between gap-4">
               <div class="editorial-photo-frame block w-full rounded-xl overflow-hidden border hairline-dark bg-carbon">
                 <div class="relative aspect-[16/10] w-full overflow-hidden">
-                  <img src="assets/bitmind-riw.jpg" alt="Equipe Bitmind na Rio Innovation Week 2023" class="editorial-photo-img w-full h-full object-cover" />
+                  <img src="assets/bitmind-riw.webp?v=20261130b" alt="Equipe Bitmind na Rio Innovation Week 2023" width="1080" height="720" loading="lazy" decoding="async" class="editorial-photo-img w-full h-full object-cover" />
                 </div>
                 <div class="px-3.5 py-2.5 bg-carbon border-t hairline-dark font-mono text-[10px] text-muted flex justify-between">
                   <span>RIO INNOVATION WEEK 2023</span>
@@ -3415,65 +725,9 @@
           </div>
         </div>
 
-        ${buildIsometricWidgetHTML('iris-arch', 'ARQUITETURA EMBARCADA · 04 CAMADAS', 'Sensoriamento → Processamento → Feedback Háptico', project)}
+        ${Je("iris-arch","ARQUITETURA EMBARCADA · 04 CAMADAS","Sensoriamento → Processamento → Feedback Háptico",e)}
       </div>
-    `;
-  }
-
-  function bindIrisInteractive() {
-    const stage = document.getElementById('modal-specimen-stage');
-    const img = document.getElementById('modal-specimen-img');
-    const bitBtns = modalBody.querySelectorAll('[data-modal-bit]');
-
-    if (stage && img) {
-      stage.setAttribute('data-spec-grid', 'true');
-      modalCleanups.push(() => {
-        if (stage._swapTimer) {
-          clearTimeout(stage._swapTimer);
-          stage._swapTimer = null;
-        }
-      });
-
-      function setModalBit(bitKey, animateSwap = true) {
-        const s = HARDWARE_SPECS[bitKey];
-        if (!s) return;
-        const prevKey = stage.getAttribute('data-current-bit') || 'bit2';
-        stage.setAttribute('data-current-bit', bitKey);
-
-        if (animateSwap && prevKey !== bitKey) {
-          swapSpecimenImage(stage, img, s.src, s.alt);
-        } else {
-          img.src = s.src;
-          img.alt = s.alt;
-        }
-
-        modalBody.querySelectorAll('.modal-bit-btn').forEach((b) => {
-          const active = b.getAttribute('data-modal-bit') === bitKey;
-          b.className = active
-            ? 'modal-bit-btn px-3 py-1.5 rounded-md bg-limeTech text-inkDark font-semibold'
-            : 'modal-bit-btn px-3 py-1.5 rounded-md text-muted hover:text-ink';
-        });
-
-        modalBody.querySelectorAll('[data-modal-bit-card]').forEach((card) => {
-          card.setAttribute('data-active', String(card.getAttribute('data-modal-bit-card') === bitKey));
-        });
-      }
-
-      bitBtns.forEach((b) => b.addEventListener('click', () => setModalBit(b.getAttribute('data-modal-bit'), true)));
-      setModalBit('bit2', false);
-    }
-
-    bindIsometricWidget('iris-arch', [
-      { code: '01', name: 'Óculos Ultrassônicos', tech: 'Ecolocalização', desc: 'Sensores acoplados aos óculos emitem ondas ultrassônicas para detectar obstáculos à frente e nas laterais, medindo a distância em tempo real.', io: 'Ambiente → Distância medida' },
-      { code: '02', name: 'Caixa Bit I / Bit II', tech: 'Arduino Uno → Nano', desc: 'Unidade dedicada que evoluiu para formato portátil com Arduino Nano, duas baterias e operação 100% independente e offline.', io: 'Sensores → Processamento offline' },
-      { code: '03', name: 'Lógica Progressiva', tech: 'Firmware Embarcado', desc: 'Converte as leituras em pulsos proporcionais à distância (como sensores de ré automotivos), mantendo livre a audição do usuário.', io: 'Proximidade → Frequência tátil' },
-      { code: '04', name: 'Pulseiras Direcionais', tech: 'Feedback Háptico', desc: 'Vibração espaçada para objetos distantes e mais rápida ao aproximar (direita, esquerda ou ambas sincronizadas para obstáculos à frente).', io: 'Alerta direcional imediato' }
-    ], 'MÓDULO');
-  }
-
-  // BIG BAG TRIAGEM (PRINT REAL EM MOLDURA + ARQUITETURA 3D EM CAMADAS)
-  function buildBigBagInteractiveHTML(project) {
-    return `
+    `}function la(){const e=document.getElementById("modal-specimen-stage"),t=document.getElementById("modal-specimen-img"),o=Ae.querySelectorAll("[data-modal-bit]");if(e&&t){let a=function(i,n=!0){const s=kt[i];if(!s)return;const d=e.getAttribute("data-current-bit")||"bit2";e.setAttribute("data-current-bit",i),n&&d!==i?jt(e,t,s.src,s.alt,s.w,s.h):(t.src=s.src,t.alt=s.alt,s.w&&s.h&&(t.width=s.w,t.height=s.h)),Ae.querySelectorAll(".modal-bit-btn").forEach(g=>{const y=g.getAttribute("data-modal-bit")===i;g.className=y?"modal-bit-btn px-3 py-1.5 rounded-md bg-limeTech text-inkDark font-semibold":"modal-bit-btn px-3 py-1.5 rounded-md text-muted hover:text-ink"}),Ae.querySelectorAll("[data-modal-bit-card]").forEach(g=>{g.setAttribute("data-active",String(g.getAttribute("data-modal-bit-card")===i))})};e.setAttribute("data-spec-grid","true"),Xe.push(()=>{e._swapTimer&&(clearTimeout(e._swapTimer),e._swapTimer=null)}),o.forEach(i=>i.addEventListener("click",()=>a(i.getAttribute("data-modal-bit"),!0))),a("bit2",!1)}Ze("iris-arch",[{code:"01",name:"Óculos Ultrassônicos",tech:"Ecolocalização",desc:"Sensores acoplados aos óculos emitem ondas ultrassônicas para detectar obstáculos à frente e nas laterais, medindo a distância em tempo real.",io:"Ambiente → Distância medida"},{code:"02",name:"Caixa Bit I / Bit II",tech:"Arduino Uno → Nano",desc:"Unidade dedicada que evoluiu para formato portátil com Arduino Nano, duas baterias e operação 100% independente e offline.",io:"Sensores → Processamento offline"},{code:"03",name:"Lógica Progressiva",tech:"Firmware Embarcado",desc:"Converte as leituras em pulsos proporcionais à distância (como sensores de ré automotivos), mantendo livre a audição do usuário.",io:"Proximidade → Frequência tátil"},{code:"04",name:"Pulseiras Direcionais",tech:"Feedback Háptico",desc:"Vibração espaçada para objetos distantes e mais rápida ao aproximar (direita, esquerda ou ambas sincronizadas para obstáculos à frente).",io:"Alerta direcional imediato"}],"MÓDULO")}function ca(e){return`
       <div class="space-y-5">
         <div class="rounded-2xl bg-graphite border border-[#38BDF8]/30 p-4 sm:p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-widest">
@@ -3490,27 +744,11 @@
               <span class="font-mono text-[9px] tracking-wider text-white/55 truncate">big-bags · visao-executiva</span>
               <span class="font-mono text-[8.5px] text-[#34D399] uppercase tracking-wider shrink-0">● EM PRODUÇÃO</span>
             </div>
-            <img src="assets/bigbag-real.png?v=20261129a" alt="Print real da tela Visão Executiva do sistema web de Triagem de Big Bags com dados confidenciais anonimizados" loading="lazy" decoding="async" class="w-full h-auto block" />
+            <img src="assets/bigbag-real.webp?v=20261130b" alt="Print real da tela Visão Executiva do sistema web de Triagem de Big Bags com dados confidenciais anonimizados" width="914" height="508" loading="lazy" decoding="async" class="w-full h-auto block" />
           </div>
         </div>
-        ${buildIsometricWidgetHTML('bigbag', 'ECOSSISTEMA DIGITAL · 06 CAMADAS', 'Operação → Nuvem → IA → Distribuição semanal', project)}
-      </div>`;
-  }
-
-  function bindBigBagInteractive() {
-    bindIsometricWidget('bigbag', [
-      { code: '01', name: 'Interface Web', tech: 'HTML · CSS · JS', desc: 'Registro diário da triagem de Big Bags, estoque, backlog e chegadas na rotina.', io: 'Operação → Dados estruturados' },
-      { code: '02', name: 'Firebase', tech: 'Banco em Nuvem', desc: 'Centralização em nuvem dos apontamentos e saldos de estoque.', io: 'Sistema Web → Base unificada' },
-      { code: '03', name: 'Cloudflare R2', tech: 'Armazenamento de Objetos', desc: 'Armazenamento em nuvem para arquivos e registros vinculados à operação.', io: 'Arquivos → Armazenamento integrado' },
-      { code: '04', name: 'Gemini API', tech: 'IA Aplicada', desc: 'Síntese assistida dos registros consolidados em relatórios técnicos.', io: 'Base consolidada → Relatório IA' },
-      { code: '05', name: 'Apps Script & Automate', tech: 'Orquestração', desc: 'Automação de processamento e gatilhos semanais sem trabalho manual.', io: 'Relatório + agenda → Disparo automático' },
-      { code: '06', name: 'Distribuição Semanal', tech: 'Visibilidade', desc: 'Envio semanal de estoque, backlog e chegadas para os interessados da empresa.', io: 'Visibilidade semanal para a equipe' }
-    ], 'CAMADA');
-  }
-
-  // FRETEFY (PAINEL REAL EM MOLDURA + 3D ETL FLOW + 8 KPIS)
-  function buildFretefyInteractiveHTML(project) {
-    return `
+        ${Je("bigbag","ECOSSISTEMA DIGITAL · 06 CAMADAS","Operação → Nuvem → IA → Distribuição semanal",e)}
+      </div>`}function pa(){Ze("bigbag",[{code:"01",name:"Interface Web",tech:"HTML · CSS · JS",desc:"Registro diário da triagem de Big Bags, estoque, backlog e chegadas na rotina.",io:"Operação → Dados estruturados"},{code:"02",name:"Firebase",tech:"Banco em Nuvem",desc:"Centralização em nuvem dos apontamentos e saldos de estoque.",io:"Sistema Web → Base unificada"},{code:"03",name:"Cloudflare R2",tech:"Armazenamento de Objetos",desc:"Armazenamento em nuvem para arquivos e registros vinculados à operação.",io:"Arquivos → Armazenamento integrado"},{code:"04",name:"Gemini API",tech:"IA Aplicada",desc:"Síntese assistida dos registros consolidados em relatórios técnicos.",io:"Base consolidada → Relatório IA"},{code:"05",name:"Apps Script & Automate",tech:"Orquestração",desc:"Automação de processamento e gatilhos semanais sem trabalho manual.",io:"Relatório + agenda → Disparo automático"},{code:"06",name:"Distribuição Semanal",tech:"Visibilidade",desc:"Envio semanal de estoque, backlog e chegadas para os interessados da empresa.",io:"Visibilidade semanal para a equipe"}],"CAMADA")}function xa(e){return`
       <div class="space-y-5">
         <div class="rounded-2xl bg-graphite border border-[#F59E0B]/30 p-4 sm:p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-widest">
@@ -3527,10 +765,10 @@
               <span class="font-mono text-[9px] tracking-wider text-white/55 truncate">fretefy · painel-carregamento</span>
               <span class="font-mono text-[8.5px] text-[#F59E0B] uppercase tracking-wider shrink-0">● POWER QUERY</span>
             </div>
-            <img src="assets/fretefy-real.jpg?v=20261129b" alt="Print real do painel de operações de carregamento automatizado em Excel e Power Query com dados confidenciais anonimizados" loading="lazy" decoding="async" class="w-full h-auto block" />
+            <img src="assets/fretefy-real.webp?v=20261130b" alt="Print real do painel de operações de carregamento automatizado em Excel e Power Query com dados confidenciais anonimizados" width="1024" height="668" loading="lazy" decoding="async" class="w-full h-auto block" />
           </div>
         </div>
-        ${buildIsometricWidgetHTML('fretefy-etl', 'FRETEFY ETL · 04 ESTÁGIOS 3D', 'Pipeline Power Query → TPV & 8 KPIs', project)}
+        ${Je("fretefy-etl","FRETEFY ETL · 04 ESTÁGIOS 3D","Pipeline Power Query → TPV & 8 KPIs",e)}
 
         <div class="rounded-2xl bg-graphite border border-[#F59E0B]/35 p-5 sm:p-6">
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
@@ -3543,7 +781,7 @@
                 8 KPIs logísticos estruturados a partir da mesma base.
               </h4>
               <p class="text-xs sm:text-sm text-ink/85 leading-relaxed">
-                Além de gerar o TPV mensal em menos de 5 minutos, a modelagem ETL trouxe dados estruturados para <strong class="text-ink font-semibold">8 indicadores operacionais</strong> que antes eram acompanhados apenas na base empírica — substituindo percepções soltas por leitura objetiva de desempenho, capacidade e gargalos.
+                Além de gerar o TPV mensal em menos de 5 minutos, a modelagem ETL trouxe dados estruturados para <strong class="text-ink font-semibold">8 indicadores operacionais</strong> que antes eram acompanhados apenas na base empírica, substituindo percepções soltas por leitura objetiva de desempenho, capacidade e gargalos.
               </p>
             </div>
             <div class="lg:col-span-4 grid grid-cols-2 gap-3">
@@ -3559,25 +797,7 @@
           </div>
         </div>
       </div>
-    `;
-  }
-
-  function bindFretefyInteractive() {
-    bindIsometricWidget('fretefy-etl', [
-      { code: '01', name: 'Ingestão Fretefy', tech: 'Power Query', desc: 'Importação estruturada das extrações logísticas em fluxo repetível.', io: 'Exportação Fretefy → Base pronta' },
-      { code: '02', name: 'Pipeline ETL', tech: 'Transformação Auto', desc: 'Tipagem, limpeza temporal e classificação automática sem conferências manuais.', io: 'Atualização padronizada em 1 clique' },
-      { code: '03', name: 'TPV & 8 KPIs', tech: 'Empírico → Dados', desc: 'Geração do TPV mensal em menos de 5 minutos e estruturação de 8 KPIs.', io: '8 KPIs confiáveis em < 5 min' },
-      { code: '04', name: 'Painel em Excel', tech: 'Tabelas Dinâmicas', desc: 'Visões interativas por histórico, dia da semana, turno, frota e capacidade operacional.', io: 'Leitura objetiva de gargalos' }
-    ], 'ETL');
-  }
-
-  // AGROBIT (ARQUITETURA TÉCNICA 3D · HACKATHON 48H + FOTO DA EQUIPE NO RODAPÉ)
-  function buildAgrobitInteractiveHTML(project) {
-    return buildIsometricWidgetHTML('agrobit', 'ARQUITETURA DO PROJETO · HACKATHON 48H', 'Plataforma Web + Protótipo de Solo + FastAPI (equipe) + 4 APIs', project);
-  }
-
-  function buildAgrobitTeamPhotoHTML() {
-    return `
+    `}function ua(){Ze("fretefy-etl",[{code:"01",name:"Ingestão Fretefy",tech:"Power Query",desc:"Importação estruturada das extrações logísticas em fluxo repetível.",io:"Exportação Fretefy → Base pronta"},{code:"02",name:"Pipeline ETL",tech:"Transformação Auto",desc:"Tipagem, limpeza temporal e classificação automática sem conferências manuais.",io:"Atualização padronizada em 1 clique"},{code:"03",name:"TPV & 8 KPIs",tech:"Empírico → Dados",desc:"Geração do TPV mensal em menos de 5 minutos e estruturação de 8 KPIs.",io:"8 KPIs confiáveis em < 5 min"},{code:"04",name:"Painel em Excel",tech:"Tabelas Dinâmicas",desc:"Visões interativas por histórico, dia da semana, turno, frota e capacidade operacional.",io:"Leitura objetiva de gargalos"}],"ETL")}function ma(e){return Je("agrobit","ARQUITETURA DO PROJETO · HACKATHON 48H","Plataforma Web + Protótipo de Solo + FastAPI (equipe) + 4 APIs",e)}function ga(){return`
       <div class="rounded-2xl bg-graphite border hairline-dark p-4 sm:p-6 space-y-3">
         <div class="flex items-center justify-between font-mono text-[11px]">
           <span class="text-limeTech uppercase tracking-widest">EQUIPE BITMINDOP · NASA SPACE APPS</span>
@@ -3585,7 +805,7 @@
         </div>
         <div class="editorial-photo-frame block w-full rounded-xl overflow-hidden border hairline-dark bg-carbon">
           <div class="relative aspect-[16/10] w-full overflow-hidden">
-            <img src="assets/agrobit-team.jpg" alt="Equipe Bitmindop durante o NASA Space Apps Challenge" style="object-position: 50% 62%;" class="editorial-photo-img w-full h-full object-cover" />
+            <img src="assets/agrobit-team.webp?v=20261130b" alt="Equipe Bitmindop durante o NASA Space Apps Challenge" width="1280" height="960" loading="lazy" decoding="async" style="object-position: 50% 62%;" class="editorial-photo-img w-full h-full object-cover" />
           </div>
           <div class="px-4 py-2.5 bg-carbon border-t hairline-dark font-mono text-[10px] text-muted flex justify-between">
             <span class="text-ink">EQUIPE BITMINDOP · AGROBIT</span>
@@ -3593,621 +813,220 @@
           </div>
         </div>
       </div>
-    `;
-  }
-
-  function bindAgrobitInteractive() {
-    bindIsometricWidget('agrobit', [
-      { code: '01', name: 'Plataforma Web', tech: 'HTML · CSS · JS', desc: 'Interface centralizada onde o produtor marca a área, informa metas e restrições e acompanha o plano gerado.', io: 'Produtor → Consulta web' },
-      { code: '02', name: 'Protótipo de Solo', tech: 'Conceito IoT', desc: 'Dispositivo conceitual para medir parâmetros do solo direto no terreno, evitando estimativas vagas quando não há análise prévia.', io: 'Solo local → Medição precisa' },
-      { code: '03', name: 'OSM & NASA POWER', tech: 'Geo & Clima', desc: 'O OpenStreetMap fornece latitude e longitude do lote, enquanto a NASA POWER retorna o histórico de chuvas, secas, temperatura e radiação.', io: 'Coordenadas → Clima regional' },
-      { code: '04', name: 'API da Embrapa', tech: 'Base Agronômica', desc: 'Consulta a referências técnicas oficiais de solo e cultivo para embasar o manejo, a rotação e o consórcio de culturas.', io: 'Região → Base agronômica' },
-      { code: '05', name: 'Python & FastAPI', tech: 'Back-End · Equipe', desc: 'Serviço desenvolvido por outros integrantes do grupo para receber as entradas do front-end e orquestrar as chamadas às APIs.', io: 'Front-end → APIs integradas' },
-      { code: '06', name: 'Gemini API', tech: 'Síntese & Índice', desc: 'Cruza os dados coletados para montar recomendações claras de manejo e calcular o índice estimado de sucesso.', io: 'Dados cruzados → Plano & índice' }
-    ], 'CAMADA');
-  }
-
-  let isStandaloneModal = false;
-
-  function renderCaseModal(target) {
-    runModalCleanups();
-    const isStandalone = typeof target === 'object' && target !== null;
-    isStandaloneModal = isStandalone;
-
-    let p;
-    let prevIdx = 0;
-    let nextIdx = 0;
-    let prevProj = null;
-    let nextProj = null;
-
-    if (isStandalone) {
-      p = target;
-    } else {
-      currentProjectIndex = (target + PROJECTS.length) % PROJECTS.length;
-      p = PROJECTS[currentProjectIndex];
-      prevIdx = (currentProjectIndex - 1 + PROJECTS.length) % PROJECTS.length;
-      nextIdx = (currentProjectIndex + 1) % PROJECTS.length;
-      prevProj = PROJECTS[prevIdx];
-      nextProj = PROJECTS[nextIdx];
-    }
-
-    if (modalPrevBtn) modalPrevBtn.classList.toggle('hidden', isStandalone);
-    if (modalNextBtn) modalNextBtn.classList.toggle('hidden', isStandalone);
-
-    const accent = p.accent || '#C6F135';
-    const totalPadded = String(PROJECTS.length).padStart(2, '0');
-    const caseBadgeText = p.badgeLabel || `CASE ${p.index} / ${totalPadded}`;
-
-    modalIdxEl.textContent = p.index;
-    modalIdxEl.style.backgroundColor = accent;
-    modalCatEl.textContent = `${p.period} · ${p.category}`;
-
-    let interactiveBlock = '';
-    if (p.id === 'iris') interactiveBlock = buildIrisInteractiveHTML(p);
-    else if (p.id === 'bigbag') interactiveBlock = buildBigBagInteractiveHTML(p);
-    else if (p.id === 'fretefy') interactiveBlock = buildFretefyInteractiveHTML(p);
-    else interactiveBlock = buildAgrobitInteractiveHTML(p);
-
-    const trailingMediaBlock = p.id === 'agrobit' ? buildAgrobitTeamPhotoHTML() : '';
-    const highlightsHTML = (p.highlights || [])
-      .map(
-        (h) => `
+    `}function ba(){Ze("agrobit",[{code:"01",name:"Plataforma Web",tech:"HTML · CSS · JS",desc:"Interface centralizada onde o produtor marca a área, informa metas e restrições e acompanha o plano gerado.",io:"Produtor → Consulta web"},{code:"02",name:"Protótipo de Solo",tech:"Conceito IoT",desc:"Dispositivo conceitual para medir parâmetros do solo direto no terreno, evitando estimativas vagas quando não há análise prévia.",io:"Solo local → Medição precisa"},{code:"03",name:"OSM & NASA POWER",tech:"Geo & Clima",desc:"O OpenStreetMap fornece latitude e longitude do lote, enquanto a NASA POWER retorna o histórico de chuvas, secas, temperatura e radiação.",io:"Coordenadas → Clima regional"},{code:"04",name:"API da Embrapa",tech:"Base Agronômica",desc:"Consulta a referências técnicas oficiais de solo e cultivo para embasar o manejo, a rotação e o consórcio de culturas.",io:"Região → Base agronômica"},{code:"05",name:"Python & FastAPI",tech:"Back-End · Equipe",desc:"Serviço desenvolvido por outros integrantes do grupo para receber as entradas do front-end e orquestrar as chamadas às APIs.",io:"Front-end → APIs integradas"},{code:"06",name:"Gemini API",tech:"Síntese & Índice",desc:"Cruza os dados coletados para montar recomendações claras de manejo e calcular o índice estimado de sucesso.",io:"Dados cruzados → Plano & índice"}],"CAMADA")}let Fe=!1;function Te(e){zt();const t=typeof e=="object"&&e!==null;Fe=t;let o,a=0,i=0,n=null,s=null;t?o=e:(me=(e+Q.length)%Q.length,o=Q[me],a=(me-1+Q.length)%Q.length,i=(me+1)%Q.length,n=Q[a],s=Q[i]),lt&&lt.classList.toggle("hidden",t),ct&&ct.classList.toggle("hidden",t);const d=o.accent||"#C6F135",g=String(Q.length).padStart(2,"0"),y=o.badgeLabel||`CASE ${o.index} / ${g}`;Rt.textContent=o.index,Rt.style.backgroundColor=d,ra.textContent=`${o.period} · ${o.category}`;let T="";o.id==="iris"?T=da(o):o.id==="bigbag"?T=ca(o):o.id==="fretefy"?T=xa(o):T=ma(o);const A=o.id==="agrobit"?ga():"",B=(o.highlights||[]).map(x=>`
           <div class="p-3.5 rounded-xl bg-carbon/90 border hairline-dark space-y-1">
-            <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">${h.k}</div>
-            <div class="font-sans text-sm sm:text-[15px] font-bold text-ink leading-snug tabular-nums">${h.v}</div>
-          </div>`
-      )
-      .join('');
-    const modalMetricChip = p.metric
-      ? `<div class="mt-2 inline-flex items-center px-2.5 py-1 rounded-md bg-carbon/85 border hairline-dark font-mono text-[10px] font-semibold" style="color:${accent};">${p.metric}</div>`
-      : '';
-    const repoLinkHTML = p.repoUrl
-      ? `<a href="${p.repoUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-carbon border hover:bg-white/[0.04] font-mono text-[10.5px] font-semibold uppercase tracking-wider transition-colors shrink-0" style="border-color:color-mix(in srgb, ${accent} 55%, transparent); color:${accent};">
+            <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">${x.k}</div>
+            <div class="font-sans text-sm sm:text-[15px] font-bold text-ink leading-snug tabular-nums">${x.v}</div>
+          </div>`).join(""),M=o.metric?`<div class="mt-2 inline-flex items-center px-2.5 py-1 rounded-md bg-carbon/85 border hairline-dark font-mono text-[10px] font-semibold" style="color:${d};">${o.metric}</div>`:"",q=o.repoUrl?`<a href="${o.repoUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-carbon border hover:bg-white/[0.04] font-mono text-[10.5px] font-semibold uppercase tracking-wider transition-colors shrink-0" style="border-color:color-mix(in srgb, ${d} 55%, transparent); color:${d};">
           <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
           </svg>
           <span>Repositório GitHub</span>
           <span aria-hidden="true">↗</span>
-        </a>`
-      : '';
-
-    const footerNavHTML = isStandalone
-      ? `
+        </a>`:"",r=t?`
         <div class="pt-2 border-t hairline-dark">
           <button type="button" data-modal-jump="0" class="w-full group text-left p-4 rounded-xl bg-graphite border hairline-dark hover:border-limeTech/50 transition-all flex items-center justify-between gap-3 cursor-pointer">
             <div class="min-w-0">
-              <div class="font-mono text-[9.5px] uppercase tracking-widest text-limeTech">EXPLORAR CASES CONCRETOS · 01 / ${totalPadded}</div>
-              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">Ver os ${PROJECTS.length} projetos em produção &amp; hardware →</div>
+              <div class="font-mono text-[9.5px] uppercase tracking-widest text-limeTech">EXPLORAR CASES CONCRETOS · 01 / ${g}</div>
+              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">Ver os ${Q.length} projetos em produção &amp; hardware →</div>
             </div>
             <span class="w-2 h-2 rounded-full bg-limeTech shrink-0"></span>
           </button>
-        </div>`
-      : `
+        </div>`:`
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t hairline-dark">
-          <button type="button" data-modal-jump="${prevIdx}" class="group text-left p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between gap-3">
+          <button type="button" data-modal-jump="${a}" class="group text-left p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">← CASE ANTERIOR · ${prevProj.index}</div>
-              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${prevProj.name}</div>
+              <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">← CASE ANTERIOR · ${n.index}</div>
+              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${n.name}</div>
             </div>
-            <span class="w-2 h-2 rounded-full shrink-0" style="background:${prevProj.accent || '#C6F135'};"></span>
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${n.accent||"#C6F135"};"></span>
           </button>
-          <button type="button" data-modal-jump="${nextIdx}" class="group text-left sm:text-right p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between sm:flex-row-reverse gap-3">
+          <button type="button" data-modal-jump="${i}" class="group text-left sm:text-right p-4 rounded-xl bg-graphite border hairline-dark hover:border-white/30 transition-all flex items-center justify-between sm:flex-row-reverse gap-3">
             <div class="min-w-0">
-              <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">PRÓXIMO CASE · ${nextProj.index} →</div>
-              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${nextProj.name}</div>
+              <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">PRÓXIMO CASE · ${s.index} →</div>
+              <div class="font-display text-sm sm:text-base font-bold text-ink group-hover:text-limeTech transition-colors truncate mt-0.5">${s.name}</div>
             </div>
-            <span class="w-2 h-2 rounded-full shrink-0" style="background:${nextProj.accent || '#C6F135'};"></span>
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${s.accent||"#C6F135"};"></span>
           </button>
-        </div>`;
-
-    modalBody.innerHTML = `
+        </div>`;Ae.innerHTML=`
       <!-- Cabeçalho do dossiê -->
       <div class="relative rounded-2xl bg-graphite border hairline-dark overflow-hidden p-5 sm:p-7 space-y-5">
-        <div class="absolute inset-x-0 top-0 h-[2px]" style="background:linear-gradient(90deg, ${accent} 0%, transparent 78%);" aria-hidden="true"></div>
+        <div class="absolute inset-x-0 top-0 h-[2px]" style="background:linear-gradient(90deg, ${d} 0%, transparent 78%);" aria-hidden="true"></div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.14em]">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded font-semibold text-[#050606]" style="background:${accent};">${caseBadgeText}</span>
-            <span style="color:${accent};">${p.scope}</span>
+            <span class="px-2.5 py-0.5 rounded font-semibold text-[#050606]" style="background:${d};">${y}</span>
+            <span style="color:${d};">${o.scope}</span>
           </div>
-          <span class="text-muted">${p.period}</span>
+          <span class="text-muted">${o.period}</span>
         </div>
 
         <div class="space-y-2.5">
           <h3 id="modal-project-title" class="font-display text-2xl sm:text-4xl lg:text-[2.85rem] font-extrabold text-ink tracking-tight leading-[1.04]">
-            ${p.name}
+            ${o.name}
           </h3>
-          <p class="text-sm sm:text-base text-ink/85 max-w-3xl leading-relaxed">${p.summary}</p>
+          <p class="text-sm sm:text-base text-ink/85 max-w-3xl leading-relaxed">${o.summary}</p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          ${highlightsHTML}
+          ${B}
         </div>
 
-        <div class="p-3.5 sm:p-4 rounded-xl border space-y-1.5" style="background:color-mix(in srgb, ${accent} 10%, #0B0C0B); border-color:color-mix(in srgb, ${accent} 42%, transparent);">
-          <div class="font-mono text-[10px] font-semibold uppercase tracking-widest" style="color:${accent};">${p.resultLabel}</div>
-          <p class="text-xs sm:text-sm text-ink/90 leading-relaxed">${p.cardResult}</p>
-          ${modalMetricChip}
+        <div class="p-3.5 sm:p-4 rounded-xl border space-y-1.5" style="background:color-mix(in srgb, ${d} 10%, #0B0C0B); border-color:color-mix(in srgb, ${d} 42%, transparent);">
+          <div class="font-mono text-[10px] font-semibold uppercase tracking-widest" style="color:${d};">${o.resultLabel}</div>
+          <p class="text-xs sm:text-sm text-ink/90 leading-relaxed">${o.cardResult}</p>
+          ${M}
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="font-mono text-[9.5px] uppercase tracking-widest text-muted mr-1">TECNOLOGIAS:</span>
-            ${p.stack.map((tech) => `<span class="px-2.5 py-1 rounded-md bg-carbon border hairline-dark font-mono text-[10.5px] text-ink/90">${tech}</span>`).join('')}
+            ${o.stack.map(x=>`<span class="px-2.5 py-1 rounded-md bg-carbon border hairline-dark font-mono text-[10.5px] text-ink/90">${x}</span>`).join("")}
           </div>
-          ${repoLinkHTML}
+          ${q}
         </div>
       </div>
 
       <!-- Bloco interativo 3D + Problema → O que construí → Resultado (Antes / Depois) -->
-      <div>${interactiveBlock}</div>
+      <div>${T}</div>
 
       <!-- Participação & entregas + Aprendizados -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div class="lg:col-span-5 p-5 sm:p-6 rounded-2xl bg-graphite border hairline-dark flex flex-col justify-between gap-4">
           <div class="space-y-3.5">
             <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-              <span style="color:${accent};" class="font-semibold">04 // PARTICIPAÇÃO &amp; ENTREGAS</span>
-              <span class="text-muted">${p.deliverables.length} ITENS</span>
+              <span style="color:${d};" class="font-semibold">04 // PARTICIPAÇÃO &amp; ENTREGAS</span>
+              <span class="text-muted">${o.deliverables.length} ITENS</span>
             </div>
             <div class="p-3.5 rounded-xl bg-carbon border hairline-dark space-y-1">
               <div class="font-mono text-[9.5px] uppercase tracking-widest text-muted">ATUAÇÃO</div>
-              <p class="text-xs sm:text-sm text-ink/90 leading-relaxed">${p.role}</p>
+              <p class="text-xs sm:text-sm text-ink/90 leading-relaxed">${o.role}</p>
             </div>
             <ul class="space-y-2 text-xs sm:text-sm text-ink/85 pt-1">
-              ${p.deliverables
-                .map(
-                  (d) => `
+              ${o.deliverables.map(x=>`
                   <li class="flex items-start gap-2.5 p-2.5 rounded-lg bg-carbon/65 border hairline-dark">
-                    <span class="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style="background:${accent};"></span>
-                    <span class="leading-relaxed">${d}</span>
-                  </li>`
-                )
-                .join('')}
+                    <span class="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style="background:${d};"></span>
+                    <span class="leading-relaxed">${x}</span>
+                  </li>`).join("")}
             </ul>
           </div>
         </div>
 
         <div class="lg:col-span-7 p-5 sm:p-6 rounded-2xl bg-graphite border hairline-dark space-y-3.5">
           <div class="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-            <span style="color:${accent};" class="font-semibold">05 // APRENDIZADOS</span>
-            <span class="text-muted">${isStandalone ? 'HACKATHON 48H' : 'CAMPO → SISTEMAS'}</span>
+            <span style="color:${d};" class="font-semibold">05 // APRENDIZADOS</span>
+            <span class="text-muted">${t?"HACKATHON 48H":"CAMPO → SISTEMAS"}</span>
           </div>
           <ul class="space-y-3">
-            ${p.learnings
-              .map(
-                (l, li) => `
+            ${o.learnings.map((x,I)=>`
                 <li class="p-4 rounded-xl bg-carbon border hairline-dark flex items-start gap-3.5">
-                  <span class="w-7 h-7 rounded-lg bg-graphite border hairline-dark font-mono text-[11px] font-semibold flex items-center justify-center shrink-0" style="color:${accent};">0${li + 1}</span>
-                  <span class="text-xs sm:text-sm text-ink/88 leading-relaxed pt-0.5">${l}</span>
-                </li>`
-              )
-              .join('')}
+                  <span class="w-7 h-7 rounded-lg bg-graphite border hairline-dark font-mono text-[11px] font-semibold flex items-center justify-center shrink-0" style="color:${d};">0${I+1}</span>
+                  <span class="text-xs sm:text-sm text-ink/[0.88] leading-relaxed pt-0.5">${x}</span>
+                </li>`).join("")}
           </ul>
         </div>
       </div>
 
-      ${trailingMediaBlock}
+      ${A}
 
       <!-- Navegação entre cases -->
-      ${footerNavHTML}
-    `;
-
-    modalBody.querySelectorAll('[data-modal-jump]').forEach((btn) => {
-      btn.addEventListener('click', () => renderCaseModal(Number(btn.getAttribute('data-modal-jump'))));
-    });
-
-    if (p.id === 'iris') bindIrisInteractive();
-    else if (p.id === 'bigbag') bindBigBagInteractive();
-    else if (p.id === 'fretefy') bindFretefyInteractive();
-    else bindAgrobitInteractive();
-
-    if (!prefersReducedMotion) {
-      Array.from(modalBody.children).forEach((child, ci) => {
-        child.classList.add('modal-block-enter');
-        child.style.setProperty('--modal-delay', `${ci * 55}ms`);
-      });
-    }
-
-    modalBody.scrollTop = 0;
-    window.dispatchEvent(new CustomEvent('portfolio:case-opened', { detail: { id: p.id } }));
-  }
-
-  function openCaseModal(target) {
-    lastFocusedEl = document.activeElement;
-    setBackgroundPaused(true);
-    renderCaseModal(target);
-    modalEl.setAttribute('data-open', 'true');
-    modalEl.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-    setTimeout(() => modalCloseBtn.focus(), 50);
-  }
-
-  function closeCaseModal() {
-    runModalCleanups();
-    isStandaloneModal = false;
-    modalEl.setAttribute('data-open', 'false');
-    modalEl.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
-    setBackgroundPaused(false);
-    if (lastFocusedEl && typeof lastFocusedEl.focus === 'function') lastFocusedEl.focus();
-  }
-
-  modalPrevBtn.addEventListener('click', () => { if (!isStandaloneModal) renderCaseModal(currentProjectIndex - 1); });
-  modalNextBtn.addEventListener('click', () => { if (!isStandaloneModal) renderCaseModal(currentProjectIndex + 1); });
-  modalCloseBtn.addEventListener('click', closeCaseModal);
-  modalEl.addEventListener('click', (e) => { if (e.target === modalEl) closeCaseModal(); });
-
-  document.addEventListener('keydown', (e) => {
-    if (modalEl && modalEl.getAttribute('data-open') === 'true') {
-      if (e.key === 'Escape') closeCaseModal();
-      else if (!isStandaloneModal && e.key === 'ArrowRight') renderCaseModal(currentProjectIndex + 1);
-      else if (!isStandaloneModal && e.key === 'ArrowLeft') renderCaseModal(currentProjectIndex - 1);
-      return;
-    }
-    if (e.key === 'Escape' && mobileDrawer && mobileDrawer.getAttribute('data-open') === 'true') {
-      setMobileMenu(false);
-    }
-  });
-
-  /* ==========================================================================
-     15. SYSTEM TOOLBOX — MODULAR ENGINEERING PATCHBAY (ICONS, RADAR & SYNERGY)
-     ========================================================================== */
-  const toolboxFiltersWrap = document.getElementById('toolbox-filters');
-  const toolboxMatrixWrap = document.getElementById('toolbox-matrix');
-  const toolboxMobDomains = document.getElementById('toolbox-mobile-domains');
-  const toolboxMobStage = document.getElementById('toolbox-mobile-stage');
-  const toolboxMobExpandBtn = document.getElementById('toolbox-mobile-expand-btn');
-  const inspectorBody = document.getElementById('toolbox-inspector-body');
-  const resetToolBtn = document.getElementById('toolbox-reset-btn');
-
-  const TOOLBOX_META = {
-    data: {
-      sub: 'ETL, KPIs logísticos & visualização gerencial',
-      short: 'DADOS',
-      color: '#F59E0B',
-      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16M7 16v-5m5 5V7m5 9v-8"/></svg>'
-    },
-    dev: {
-      sub: 'Aplicações web operacionais & interfaces',
-      short: 'DEV',
-      color: '#38BDF8',
-      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-4 3 4 3m8-6l4 3-4 3M14 5l-4 14"/></svg>'
-    },
-    cloud: {
-      sub: 'Banco em nuvem, armazenamento R2 & APIs geoespaciais',
-      short: 'NUVEM',
-      color: '#60A5FA',
-      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 19h11a4 4 0 00.9-7.9A5.5 5.5 0 007.8 9.2 3.8 3.8 0 006.5 19z"/></svg>'
-    },
-    ai: {
-      sub: 'Síntese técnica, Gemini API & fluxos assistidos',
-      short: 'IA',
-      color: '#A78BFA',
-      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/></svg>'
-    },
-    automation: {
-      sub: 'Orquestração de fluxos & disparo periódico',
-      short: 'AUTO',
-      color: '#C6F135',
-      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 3L4 14h7l-1 7 9-11h-7l1-7z"/></svg>'
-    },
-    eng: {
-      sub: 'Controle, embarcados, microeletrônica & chão de fábrica',
-      short: 'ENG/HW',
-      color: '#34D399',
-      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path stroke-linecap="round" d="M9 4v3m6-3v3M9 17v3m6-3v3M4 9h3m-3 6h3m10-6h3m-3 6h3"/></svg>'
-    }
-  };
-
-  const ALL_TOOLS_FLAT = TOOLBOX_DATA.flatMap((c) =>
-    c.tools.map((t) => ({ ...t, categoryId: c.id, categoryLabel: c.label, categoryCode: c.code }))
-  );
-
-  let activeCategory = 'all';
-  let selectedTool = null;
-
-  function findRelatedTools(tool) {
-    if (!tool) return new Set();
-    const set = new Set();
-    ALL_TOOLS_FLAT.forEach((other) => {
-      if (other.name === tool.name) return;
-      if (other.projects.some((pid) => tool.projects.includes(pid))) set.add(other.name);
-    });
-    return set;
-  }
-
-  function buildDomainRadarSVG() {
-    const cx = 110, cy = 98, maxR = 64;
-    const maxTools = Math.max(...TOOLBOX_DATA.map((c) => c.tools.length));
-    const n = TOOLBOX_DATA.length;
-    const rings = [0.33, 0.66, 1].map((f) => {
-      const pts = TOOLBOX_DATA.map((_, i) => {
-        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        return `${(cx + Math.cos(a) * maxR * f).toFixed(1)},${(cy + Math.sin(a) * maxR * f).toFixed(1)}`;
-      }).join(' ');
-      return `<polygon points="${pts}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`;
-    }).join('');
-
-    const axes = TOOLBOX_DATA.map((_, i) => {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-      return `<line x1="${cx}" y1="${cy}" x2="${(cx + Math.cos(a) * maxR).toFixed(1)}" y2="${(cy + Math.sin(a) * maxR).toFixed(1)}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`;
-    }).join('');
-
-    const dataPts = TOOLBOX_DATA.map((c, i) => {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-      const ratio = 0.42 + (c.tools.length / maxTools) * 0.58;
-      return {
-        x: cx + Math.cos(a) * maxR * ratio,
-        y: cy + Math.sin(a) * maxR * ratio,
-        lx: cx + Math.cos(a) * (maxR + 21),
-        ly: cy + Math.sin(a) * (maxR + 18),
-        cat: c
-      };
-    });
-
-    const poly = dataPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-    const nodes = dataPts.map((p) => {
-      const isAct = activeCategory === p.cat.id;
-      const short = (TOOLBOX_META[p.cat.id] && TOOLBOX_META[p.cat.id].short) || p.cat.id;
-      return `
-        <g class="toolbox-radar-node cursor-pointer" data-radar-cat="${p.cat.id}">
-          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isAct ? 5 : 3.5}" fill="${isAct ? '#C6F135' : '#F3F4F0'}" stroke="#0B0C0B" stroke-width="1.5"/>
-          <text x="${p.lx.toFixed(1)}" y="${(p.ly + 3).toFixed(1)}" text-anchor="middle" fill="${isAct ? '#C6F135' : '#9EA59B'}" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="${isAct ? '600' : '500'}">${short}</text>
-        </g>`;
-    }).join('');
-
-    return `
+      ${r}
+    `,Ae.querySelectorAll("[data-modal-jump]").forEach(x=>{x.addEventListener("click",()=>Te(Number(x.getAttribute("data-modal-jump"))))}),o.id==="iris"?la():o.id==="bigbag"?pa():o.id==="fretefy"?ua():ba(),R||Array.from(Ae.children).forEach((x,I)=>{x.classList.add("modal-block-enter"),x.style.setProperty("--modal-delay",`${I*55}ms`)}),Ae.scrollTop=0,window.dispatchEvent(new CustomEvent("portfolio:case-opened",{detail:{id:o.id}}))}function Se(e){Ye=document.activeElement,$e(!0),Te(e),ue.setAttribute("data-open","true"),ue.setAttribute("aria-hidden","false"),document.body.style.overflow="hidden",setTimeout(()=>qt.focus(),50)}function xt(){zt(),Fe=!1,ue.setAttribute("data-open","false"),ue.setAttribute("aria-hidden","true"),document.body.style.overflow="",$e(!1),Ye&&typeof Ye.focus=="function"&&Ye.focus()}lt.addEventListener("click",()=>{Fe||Te(me-1)}),ct.addEventListener("click",()=>{Fe||Te(me+1)}),qt.addEventListener("click",xt),ue.addEventListener("click",e=>{e.target===ue&&xt()}),document.addEventListener("keydown",e=>{if(ue&&ue.getAttribute("data-open")==="true"){e.key==="Escape"?xt():!Fe&&e.key==="ArrowRight"?Te(me+1):!Fe&&e.key==="ArrowLeft"&&Te(me-1);return}e.key==="Escape"&&ze&&ze.getAttribute("data-open")==="true"&&dt(!1)});const ut=document.getElementById("toolbox-filters"),et=document.getElementById("toolbox-matrix"),Le=document.getElementById("toolbox-mobile-domains"),Ne=document.getElementById("toolbox-mobile-stage"),ke=document.getElementById("toolbox-mobile-expand-btn"),Ge=document.getElementById("toolbox-inspector-body"),mt=document.getElementById("toolbox-reset-btn"),ge={data:{sub:"ETL, KPIs logísticos & visualização gerencial",short:"DADOS",color:"#F59E0B",icon:'<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16M7 16v-5m5 5V7m5 9v-8"/></svg>'},dev:{sub:"Aplicações web operacionais & interfaces",short:"DEV",color:"#38BDF8",icon:'<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-4 3 4 3m8-6l4 3-4 3M14 5l-4 14"/></svg>'},cloud:{sub:"Banco em nuvem, armazenamento R2 & APIs geoespaciais",short:"NUVEM",color:"#60A5FA",icon:'<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 19h11a4 4 0 00.9-7.9A5.5 5.5 0 007.8 9.2 3.8 3.8 0 006.5 19z"/></svg>'},ai:{sub:"Síntese técnica, Gemini API & fluxos assistidos",short:"IA",color:"#A78BFA",icon:'<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/></svg>'},automation:{sub:"Orquestração de fluxos & disparo periódico",short:"AUTO",color:"#C6F135",icon:'<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 3L4 14h7l-1 7 9-11h-7l1-7z"/></svg>'},eng:{sub:"Controle, embarcados, microeletrônica & chão de fábrica",short:"ENG/HW",color:"#34D399",icon:'<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path stroke-linecap="round" d="M9 4v3m6-3v3M9 17v3m6-3v3M4 9h3m-3 6h3m10-6h3m-3 6h3"/></svg>'}},be=oe.flatMap(e=>e.tools.map(t=>({...t,categoryId:e.id,categoryLabel:e.label,categoryCode:e.code})));let se="all",G=null;function gt(e){if(!e)return new Set;const t=new Set;return be.forEach(o=>{o.name!==e.name&&o.projects.some(a=>e.projects.includes(a))&&t.add(o.name)}),t}function fa(){const e=Math.max(...oe.map(d=>d.tools.length)),t=oe.length,o=[.33,.66,1].map(d=>`<polygon points="${oe.map((g,y)=>{const T=y/t*Math.PI*2-Math.PI/2;return`${(110+Math.cos(T)*64*d).toFixed(1)},${(98+Math.sin(T)*64*d).toFixed(1)}`}).join(" ")}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`).join(""),a=oe.map((d,g)=>{const y=g/t*Math.PI*2-Math.PI/2;return`<line x1="110" y1="98" x2="${(110+Math.cos(y)*64).toFixed(1)}" y2="${(98+Math.sin(y)*64).toFixed(1)}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`}).join(""),i=oe.map((d,g)=>{const y=g/t*Math.PI*2-Math.PI/2,T=.42+d.tools.length/e*.58;return{x:110+Math.cos(y)*64*T,y:98+Math.sin(y)*64*T,lx:110+Math.cos(y)*85,ly:98+Math.sin(y)*82,cat:d}}),n=i.map(d=>`${d.x.toFixed(1)},${d.y.toFixed(1)}`).join(" "),s=i.map(d=>{const g=se===d.cat.id,y=ge[d.cat.id]&&ge[d.cat.id].short||d.cat.id;return`
+        <g class="toolbox-radar-node cursor-pointer" data-radar-cat="${d.cat.id}">
+          <line x1="${d.x.toFixed(1)}" y1="${d.y.toFixed(1)}" x2="${d.lx.toFixed(1)}" y2="${d.ly.toFixed(1)}" stroke="transparent" stroke-width="22" stroke-linecap="round" pointer-events="all"/>
+          <circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${g?5:3.5}" fill="${g?"#C6F135":"#F3F4F0"}" stroke="#0B0C0B" stroke-width="1.5"/>
+          <text x="${d.lx.toFixed(1)}" y="${(d.ly+3).toFixed(1)}" text-anchor="middle" fill="${g?"#C6F135":"#9EA59B"}" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="${g?"600":"500"}">${y}</text>
+        </g>`}).join("");return`
       <div class="p-3 rounded-xl bg-carbon/65 border border-white/[0.07]">
         <div class="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-widest text-muted mb-1">
           <span>COBERTURA MULTIDISCIPLINAR</span>
           <span class="text-limeTech">CLIQUE NO EIXO</span>
         </div>
         <svg viewBox="0 0 220 196" class="w-full max-w-[230px] mx-auto block" role="img" aria-label="Radar de domínios técnicos">
-          ${rings}
-          ${axes}
-          <polygon points="${poly}" fill="rgba(198,241,53,0.14)" stroke="#C6F135" stroke-width="1.5"/>
-          ${nodes}
+          ${o}
+          ${a}
+          <polygon points="${n}" fill="rgba(198,241,53,0.14)" stroke="#C6F135" stroke-width="1.5"/>
+          ${s}
         </svg>
-      </div>`;
-  }
-
-  function updateToolboxFilterStates() {
-    toolboxFiltersWrap.querySelectorAll('[data-cat-filter]').forEach((b) => {
-      const active = b.getAttribute('data-cat-filter') === activeCategory;
-      b.setAttribute('aria-pressed', String(active));
-      b.className = `toolbox-filter-btn min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg font-mono text-[11px] tracking-wider uppercase border ${
-        active
-          ? 'bg-limeTech text-inkDark border-limeTech font-semibold'
-          : 'bg-graphite/70 text-muted border-white/10 hover:text-ink hover:border-white/30'
-      }`;
-    });
-  }
-
-  let mobileActiveCatId = TOOLBOX_DATA[0].id;
-  let mobileShowAll = false;
-
-  const MOBILE_CAT_LABELS = {
-    data: 'Dados',
-    dev: 'Dev',
-    cloud: 'Nuvem',
-    ai: 'IA',
-    automation: 'Automação',
-    eng: 'Eng/HW'
-  };
-
-  function buildMobileDetailBlock(tool) {
-    if (!tool) {
-      return `
+      </div>`}function bt(){ut.querySelectorAll("[data-cat-filter]").forEach(e=>{const t=e.getAttribute("data-cat-filter")===se;e.setAttribute("aria-pressed",String(t)),e.className=`toolbox-filter-btn min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-lg font-mono text-[11px] tracking-wider uppercase border ${t?"bg-limeTech text-inkDark border-limeTech font-semibold":"bg-graphite/70 text-muted border-white/10 hover:text-ink hover:border-white/30"}`})}let ft=oe[0].id,ce=!1;const ha={data:"Dados",dev:"Dev",cloud:"Nuvem",ai:"IA",automation:"Automação",eng:"Eng/HW"};function Nt(e){if(!e)return`
         <div class="pt-3 border-t border-white/[0.08] font-mono text-[10px] text-muted/85">
           Toque em uma ferramenta acima para ver contexto e cases vinculados.
-        </div>`;
-    }
-    const linked = tool.projects
-      .map((pid) => {
-        const idx = PROJECTS.findIndex((p) => p.id === pid);
-        return idx >= 0 ? { idx, project: PROJECTS[idx] } : null;
-      })
-      .filter(Boolean);
-    const tierLabel = tool.tier === 'core' ? 'Uso recorrente' : 'Frente específica';
-
-    return `
+        </div>`;const t=e.projects.map(a=>{const i=Q.findIndex(n=>n.id===a);return i>=0?{idx:i,project:Q[i]}:null}).filter(Boolean),o=e.tier==="core"?"Uso recorrente":"Frente específica";return`
       <div id="toolbox-mobile-detail" class="pt-3.5 border-t border-white/10 space-y-2.5">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-1">
             <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
-              <span class="font-semibold text-limeTech">${tool.name}</span>
-              <span class="text-muted">· ${tierLabel}</span>
+              <span class="font-semibold text-limeTech">${e.name}</span>
+              <span class="text-muted">· ${o}</span>
             </div>
-            <p class="text-[13px] text-ink/85 leading-relaxed">${tool.context}</p>
+            <p class="text-[13px] text-ink/85 leading-relaxed">${e.context}</p>
           </div>
           <button type="button" data-mob-tool-clear aria-label="Fechar detalhes" class="min-w-[30px] min-h-[30px] rounded-full text-muted hover:text-ink inline-flex items-center justify-center shrink-0 font-mono text-sm">×</button>
         </div>
-        ${linked.length ? `
+        ${t.length?`
           <div class="flex flex-wrap gap-2 pt-0.5">
-            ${linked.map(({ idx, project }) => `
+            ${t.map(({idx:a,project:i})=>`
               <button
                 type="button"
-                data-mobile-open-case="${idx}"
+                data-mobile-open-case="${a}"
                 class="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-limeTech/[0.08] border border-limeTech/40 font-mono text-[10px] text-ink hover:border-limeTech"
               >
-                <span class="text-limeTech font-semibold">${project.index}</span>
-                <span>${project.name.split(' · ')[0]}</span>
+                <span class="text-limeTech font-semibold">${i.index}</span>
+                <span>${i.name.split(" · ")[0]}</span>
                 <span class="text-limeTech" aria-hidden="true">↗</span>
-              </button>`).join('')}
-          </div>` : ''}
-      </div>`;
-  }
-
-  function renderMobileToolbox() {
-    if (!toolboxMobDomains || !toolboxMobStage) return;
-
-    toolboxMobDomains.innerHTML = TOOLBOX_DATA.map((cat) => {
-      const meta = TOOLBOX_META[cat.id] || { color: '#C6F135', icon: '' };
-      const isAct = !mobileShowAll && cat.id === mobileActiveCatId;
-      const label = MOBILE_CAT_LABELS[cat.id] || cat.label;
-      return `
+              </button>`).join("")}
+          </div>`:""}
+      </div>`}function fe(){if(!Le||!Ne)return;Le.innerHTML=oe.map(t=>{const o=ge[t.id]||{color:"#C6F135",icon:""},a=!ce&&t.id===ft,i=ha[t.id]||t.label;return`
         <button
           type="button"
           role="tab"
-          aria-selected="${isAct}"
-          data-mob-cat="${cat.id}"
+          aria-selected="${a}"
+          data-mob-cat="${t.id}"
           class="toolbox-mob-tab inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider"
-          style="--tab-accent:${meta.color};"
+          style="--tab-accent:${o.color};"
         >
-          <span class="w-1.5 h-1.5 rounded-full shrink-0 transition-transform" style="background:${isAct ? meta.color : 'rgba(255,255,255,0.22)'};"></span>
-          <span class="${isAct ? 'font-semibold text-ink' : 'text-muted'}">${label}</span>
-          <span class="text-[9.5px] tabular-nums opacity-60">${cat.tools.length}</span>
-        </button>`;
-    }).join('');
-
-    toolboxMobDomains.querySelectorAll('[data-mob-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextId = btn.getAttribute('data-mob-cat');
-        mobileShowAll = false;
-        mobileActiveCatId = nextId;
-        if (selectedTool && selectedTool.categoryId !== nextId) selectedTool = null;
-        if (toolboxMobExpandBtn) {
-          toolboxMobExpandBtn.setAttribute('aria-expanded', 'false');
-          toolboxMobExpandBtn.textContent = `Ver todas (${ALL_TOOLS_FLAT.length}) ↓`;
-        }
-        renderMobileToolbox();
-        const activeTab = toolboxMobDomains.querySelector(`[data-mob-cat="${nextId}"]`);
-        if (activeTab) {
-          const targetLeft = activeTab.offsetLeft - (toolboxMobDomains.clientWidth - activeTab.offsetWidth) / 2;
-          toolboxMobDomains.scrollTo({ left: Math.max(0, targetLeft), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-        }
-      });
-    });
-
-    const catsToShow = mobileShowAll
-      ? TOOLBOX_DATA
-      : TOOLBOX_DATA.filter((c) => c.id === mobileActiveCatId);
-
-    const groupsHtml = catsToShow.map((cat, idx) => {
-      const meta = TOOLBOX_META[cat.id] || { color: '#C6F135', sub: '', icon: '' };
-      const uniqueProjects = new Set(cat.tools.flatMap((t) => t.projects)).size;
-      const showInlineDetail = !mobileShowAll;
-      const activeToolInCat = selectedTool && selectedTool.categoryId === cat.id ? selectedTool : null;
-
-      return `
-        <div class="${idx > 0 ? 'pt-4 border-t border-white/[0.08] ' : ''}space-y-3">
+          <span class="w-1.5 h-1.5 rounded-full shrink-0 transition-transform" style="background:${a?o.color:"rgba(255,255,255,0.22)"};"></span>
+          <span class="${a?"font-semibold text-ink":"text-muted"}">${i}</span>
+          <span class="text-[9.5px] tabular-nums opacity-60">${t.tools.length}</span>
+        </button>`}).join(""),Le.querySelectorAll("[data-mob-cat]").forEach(t=>{t.addEventListener("click",()=>{const o=t.getAttribute("data-mob-cat");ce=!1,ft=o,G&&G.categoryId!==o&&(G=null),ke&&(ke.setAttribute("aria-expanded","false"),ke.textContent=`Ver todas (${be.length}) ↓`),fe();const a=Le.querySelector(`[data-mob-cat="${o}"]`);if(a){const i=a.offsetLeft-(Le.clientWidth-a.offsetWidth)/2;Le.scrollTo({left:Math.max(0,i),behavior:R?"auto":"smooth"})}})});const e=(ce?oe:oe.filter(t=>t.id===ft)).map((t,o)=>{const a=ge[t.id]||{color:"#C6F135",sub:"",icon:""},i=new Set(t.tools.flatMap(d=>d.projects)).size,n=!ce,s=G&&G.categoryId===t.id?G:null;return`
+        <div class="${o>0?"pt-4 border-t border-white/[0.08] ":""}space-y-3">
           <div class="flex items-baseline justify-between gap-2">
             <div class="min-w-0">
-              <div class="font-mono text-[10.5px] font-semibold tracking-[0.12em] uppercase" style="color:${meta.color};">${cat.label}</div>
-              <p class="text-[12px] text-ink/70 mt-0.5">${meta.sub}</p>
+              <div class="font-mono text-[10.5px] font-semibold tracking-[0.12em] uppercase" style="color:${a.color};">${t.label}</div>
+              <p class="text-[12px] text-ink/70 mt-0.5">${a.sub}</p>
             </div>
-            <span class="font-mono text-[9.5px] text-muted shrink-0">${uniqueProjects} ${uniqueProjects === 1 ? 'CASE' : 'CASES'}</span>
+            <span class="font-mono text-[9.5px] text-muted shrink-0">${i} ${i===1?"CASE":"CASES"}</span>
           </div>
 
           <div class="flex flex-wrap gap-2">
-            ${cat.tools.map((tool) => {
-              const isSel = Boolean(selectedTool && selectedTool.name === tool.name);
-              const isCore = tool.tier === 'core';
-              return `
+            ${t.tools.map(d=>{const g=!!(G&&G.name===d.name),y=d.tier==="core";return`
                 <button
                   type="button"
-                  data-mob-tool-cat="${cat.id}"
-                  data-mob-tool-name="${tool.name}"
-                  data-selected="${isSel}"
-                  style="--cat-accent:${meta.color};"
+                  data-mob-tool-cat="${t.id}"
+                  data-mob-tool-name="${d.name}"
+                  data-selected="${g}"
+                  style="--cat-accent:${a.color};"
                   class="toolbox-mob-pill min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 font-mono text-[11px] text-ink/90 cursor-pointer"
                 >
-                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${isSel ? meta.color : isCore ? '#C6F135' : 'rgba(255,255,255,0.28)'};" aria-hidden="true"></span>
-                  <span>${tool.name}</span>
-                </button>`;
-            }).join('')}
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${g?a.color:y?"#C6F135":"rgba(255,255,255,0.28)"};" aria-hidden="true"></span>
+                  <span>${d.name}</span>
+                </button>`}).join("")}
           </div>
 
-          ${showInlineDetail ? buildMobileDetailBlock(activeToolInCat) : ''}
-        </div>`;
-    }).join('');
-
-    toolboxMobStage.innerHTML = mobileShowAll
-      ? `${selectedTool ? `<div class="mb-4 pb-1">${buildMobileDetailBlock(selectedTool)}</div>` : ''}<div class="space-y-4">${groupsHtml}</div>`
-      : groupsHtml;
-
-    toolboxMobStage.querySelectorAll('[data-mob-tool-name]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const found = ALL_TOOLS_FLAT.find(
-          (t) => t.categoryId === btn.getAttribute('data-mob-tool-cat') && t.name === btn.getAttribute('data-mob-tool-name')
-        );
-        if (!found) return;
-        selectedTool = selectedTool && selectedTool.name === found.name ? null : found;
-        if (selectedTool) renderInspectorTool(selectedTool);
-        else renderInspectorDefault(false);
-        syncToolboxChipStates();
-        renderMobileToolbox();
-      });
-    });
-    toolboxMobStage.querySelectorAll('[data-mob-tool-clear]').forEach((b) => {
-      b.addEventListener('click', () => {
-        selectedTool = null;
-        renderInspectorDefault(false);
-        syncToolboxChipStates();
-        renderMobileToolbox();
-      });
-    });
-    toolboxMobStage.querySelectorAll('[data-mobile-open-case]').forEach((b) => {
-      b.addEventListener('click', () => openCaseModal(Number(b.getAttribute('data-mobile-open-case'))));
-    });
-  }
-
-  if (toolboxMobExpandBtn) {
-    toolboxMobExpandBtn.addEventListener('click', () => {
-      mobileShowAll = !mobileShowAll;
-      toolboxMobExpandBtn.setAttribute('aria-expanded', String(mobileShowAll));
-      toolboxMobExpandBtn.textContent = mobileShowAll
-        ? 'Compactar ↑'
-        : `Ver todas (${ALL_TOOLS_FLAT.length}) ↓`;
-      renderMobileToolbox();
-    });
-  }
-
-  function selectToolboxCategory(nextCat) {
-    if (nextCat === activeCategory) return;
-    activeCategory = nextCat;
-    updateToolboxFilterStates();
-    renderToolboxMatrix(true);
-    if (!selectedTool) renderInspectorDefault(false);
-  }
-
-  function renderToolboxFilters() {
-    const totalTools = ALL_TOOLS_FLAT.length;
-    const cats = [
-      { id: 'all', label: 'TODOS', count: totalTools, icon: '' },
-      ...TOOLBOX_DATA.map((c) => ({
-        id: c.id,
-        label: c.label,
-        count: c.tools.length,
-        icon: (TOOLBOX_META[c.id] && TOOLBOX_META[c.id].icon) || ''
-      }))
-    ];
-    toolboxFiltersWrap.innerHTML = cats
-      .map((c) => `
-        <button type="button" data-cat-filter="${c.id}" aria-pressed="${c.id === activeCategory}">
-          ${c.icon ? `<span class="opacity-80 shrink-0" aria-hidden="true">${c.icon}</span>` : ''}
-          <span>${c.label}</span>
-          <span class="toolbox-filter-count text-[9.5px] opacity-70 tabular-nums">[${String(c.count).padStart(2, '0')}]</span>
-        </button>`)
-      .join('');
-    updateToolboxFilterStates();
-    toolboxFiltersWrap.querySelectorAll('[data-cat-filter]').forEach((b) => {
-      b.addEventListener('click', () => selectToolboxCategory(b.getAttribute('data-cat-filter')));
-    });
-  }
-
-  function renderInspectorDefault(animate = false) {
-    resetToolBtn.classList.add('hidden');
-    const totalTools = ALL_TOOLS_FLAT.length;
-    inspectorBody.innerHTML = `
-      <div class="${animate && !prefersReducedMotion ? 'iso-detail-enter ' : ''}space-y-4">
+          ${n?Nt(s):""}
+        </div>`}).join("");Ne.innerHTML=ce?`${G?`<div class="mb-4 pb-1">${Nt(G)}</div>`:""}<div class="space-y-4">${e}</div>`:e,Ne.querySelectorAll("[data-mob-tool-name]").forEach(t=>{t.addEventListener("click",()=>{const o=be.find(a=>a.categoryId===t.getAttribute("data-mob-tool-cat")&&a.name===t.getAttribute("data-mob-tool-name"));o&&(G=G&&G.name===o.name?null:o,G?ht(G):Me(!1),He(),fe())})}),Ne.querySelectorAll("[data-mob-tool-clear]").forEach(t=>{t.addEventListener("click",()=>{G=null,Me(!1),He(),fe()})}),Ne.querySelectorAll("[data-mobile-open-case]").forEach(t=>{t.addEventListener("click",()=>Se(Number(t.getAttribute("data-mobile-open-case"))))})}ke&&ke.addEventListener("click",()=>{ce=!ce,ke.setAttribute("aria-expanded",String(ce)),ke.textContent=ce?"Compactar ↑":`Ver todas (${be.length}) ↓`,fe()});function Gt(e){e!==se&&(se=e,bt(),vt(!0),G||Me(!1))}function va(){const e=[{id:"all",label:"TODOS",count:be.length,icon:""},...oe.map(t=>({id:t.id,label:t.label,count:t.tools.length,icon:ge[t.id]&&ge[t.id].icon||""}))];ut.innerHTML=e.map(t=>`
+        <button type="button" data-cat-filter="${t.id}" aria-pressed="${t.id===se}">
+          ${t.icon?`<span class="opacity-80 shrink-0" aria-hidden="true">${t.icon}</span>`:""}
+          <span>${t.label}</span>
+          <span class="toolbox-filter-count text-[9.5px] opacity-70 tabular-nums">[${String(t.count).padStart(2,"0")}]</span>
+        </button>`).join(""),bt(),ut.querySelectorAll("[data-cat-filter]").forEach(t=>{t.addEventListener("click",()=>Gt(t.getAttribute("data-cat-filter")))})}function Me(e=!1){mt.classList.add("hidden");const t=be.length;Ge.innerHTML=`
+      <div class="${e&&!R?"iso-detail-enter ":""}space-y-4">
         <div class="space-y-1">
           <div class="font-display text-lg font-bold text-ink">Mapa de Relações</div>
           <p class="text-xs text-muted leading-relaxed">Clique em qualquer ferramenta ao lado para inspecionar seu contexto, ver conexões e abrir os cases vinculados.</p>
         </div>
         <div class="hidden sm:block">
-          ${buildDomainRadarSVG()}
+          ${fa()}
         </div>
         <div class="grid grid-cols-3 divide-x divide-white/10 border-t hairline-dark pt-4 font-mono text-center">
           <div class="pr-2">
@@ -4215,499 +1034,188 @@
             <div class="text-[9.5px] text-muted uppercase">Domínios</div>
           </div>
           <div class="px-2">
-            <div class="font-display text-lg font-bold text-ink">${totalTools}</div>
+            <div class="font-display text-lg font-bold text-ink">${t}</div>
             <div class="text-[9.5px] text-muted uppercase">Ferramentas</div>
           </div>
           <div class="pl-2">
-            <div class="font-display text-lg font-bold text-limeTech">${String(PROJECTS.length).padStart(2, '0')}</div>
+            <div class="font-display text-lg font-bold text-limeTech">${String(Q.length).padStart(2,"0")}</div>
             <div class="text-[9.5px] text-muted uppercase">Cases</div>
           </div>
         </div>
-      </div>`;
-
-    inspectorBody.querySelectorAll('[data-radar-cat]').forEach((node) => {
-      node.addEventListener('click', () => {
-        const catId = node.getAttribute('data-radar-cat');
-        selectToolboxCategory(activeCategory === catId ? 'all' : catId);
-      });
-    });
-  }
-
-  function renderInspectorTool(tool) {
-    resetToolBtn.classList.remove('hidden');
-    const linked = tool.projects
-      .map((pid) => {
-        const idx = PROJECTS.findIndex((p) => p.id === pid);
-        return idx >= 0 ? { idx, project: PROJECTS[idx] } : null;
-      })
-      .filter(Boolean);
-
-    const relatedNames = Array.from(findRelatedTools(tool)).slice(0, 6);
-    const meta = TOOLBOX_META[tool.categoryId] || { icon: '' };
-    const totalPadded = String(PROJECTS.length).padStart(2, '0');
-    const tierLabel = tool.tier === 'core' ? 'Uso recorrente' : 'Frente específica';
-
-    inspectorBody.innerHTML = `
-      <div class="${!prefersReducedMotion ? 'iso-detail-enter ' : ''}space-y-4">
+      </div>`,Ge.querySelectorAll("[data-radar-cat]").forEach(o=>{o.addEventListener("click",()=>{const a=o.getAttribute("data-radar-cat");Gt(se===a?"all":a)})})}function ht(e){mt.classList.remove("hidden");const t=e.projects.map(s=>{const d=Q.findIndex(g=>g.id===s);return d>=0?{idx:d,project:Q[d]}:null}).filter(Boolean),o=Array.from(gt(e)).slice(0,6),a=ge[e.categoryId]||{icon:""},i=String(Q.length).padStart(2,"0"),n=e.tier==="core"?"Uso recorrente":"Frente específica";Ge.innerHTML=`
+      <div class="${R?"":"iso-detail-enter "}space-y-4">
         <div class="flex items-start justify-between gap-3">
           <div class="space-y-1 min-w-0">
-            <div class="font-mono text-[10px] text-muted uppercase">${tool.categoryCode} · ${tool.categoryLabel}</div>
-            <div class="font-display text-2xl font-bold text-limeTech leading-tight">${tool.name}</div>
+            <div class="font-mono text-[10px] text-muted uppercase">${e.categoryCode} · ${e.categoryLabel}</div>
+            <div class="font-display text-2xl font-bold text-limeTech leading-tight">${e.name}</div>
           </div>
-          <span class="w-9 h-9 rounded-lg bg-limeTech/10 text-limeTech flex items-center justify-center shrink-0" aria-hidden="true">${meta.icon}</span>
+          <span class="w-9 h-9 rounded-lg bg-limeTech/10 text-limeTech flex items-center justify-center shrink-0" aria-hidden="true">${a.icon}</span>
         </div>
 
-        <p class="text-sm text-ink/90 leading-relaxed">${tool.context}</p>
+        <p class="text-sm text-ink/90 leading-relaxed">${e.context}</p>
 
         <div class="py-2.5 border-y hairline-dark flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
           <span class="inline-flex items-center gap-1.5 text-ink/80">
-            <span class="w-1.5 h-1.5 rounded-full ${tool.tier === 'core' ? 'bg-limeTech' : 'bg-white/35'}"></span>
-            <span>${tierLabel}</span>
+            <span class="w-1.5 h-1.5 rounded-full ${e.tier==="core"?"bg-limeTech":"bg-white/35"}"></span>
+            <span>${n}</span>
           </span>
-          <span class="text-limeTech font-semibold tabular-nums">${String(linked.length).padStart(2, '0')} / ${totalPadded} CASES</span>
+          <span class="text-limeTech font-semibold tabular-nums">${String(t.length).padStart(2,"0")} / ${i} CASES</span>
         </div>
 
-        ${relatedNames.length ? `
+        ${o.length?`
           <div class="space-y-2">
             <div class="font-mono text-[10px] uppercase tracking-widest text-muted">TRABALHA EM CONJUNTO COM</div>
             <div class="flex flex-wrap gap-1.5">
-              ${relatedNames.map((rn) => `
-                <button type="button" data-jump-tool="${rn}" class="min-h-[32px] px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-limeTech/15 text-[10.5px] font-mono text-ink/85 hover:text-limeTech transition-colors">
-                  ${rn}
-                </button>`).join('')}
+              ${o.map(s=>`
+                <button type="button" data-jump-tool="${s}" class="min-h-[32px] px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-limeTech/15 text-[10.5px] font-mono text-ink/85 hover:text-limeTech transition-colors">
+                  ${s}
+                </button>`).join("")}
             </div>
-          </div>` : ''}
+          </div>`:""}
 
         <div class="pt-3 border-t hairline-dark space-y-2">
           <div class="font-mono text-[10px] uppercase tracking-widest text-muted">CASES VINCULADOS</div>
-          ${linked.map(({ idx, project }) => `
-            <button type="button" data-inspector-open-case="${idx}" class="w-full text-left p-3 rounded-xl bg-carbon border hairline-dark hover:border-limeTech transition-colors flex items-center justify-between gap-3 group">
+          ${t.map(({idx:s,project:d})=>`
+            <button type="button" data-inspector-open-case="${s}" class="w-full text-left p-3 rounded-xl bg-carbon border hairline-dark hover:border-limeTech transition-colors flex items-center justify-between gap-3 group">
               <div>
-                <div class="font-mono text-[10px] text-limeTech">CASE ${project.index} · ${project.shortTag}</div>
-                <div class="font-display text-sm font-bold text-ink group-hover:text-limeTech transition-colors">${project.name}</div>
+                <div class="font-mono text-[10px] text-limeTech">CASE ${d.index} · ${d.shortTag}</div>
+                <div class="font-display text-sm font-bold text-ink group-hover:text-limeTech transition-colors">${d.name}</div>
               </div>
               <span class="font-mono text-xs text-muted group-hover:text-limeTech group-hover:translate-x-0.5 transition-all">↗</span>
-            </button>`).join('')}
+            </button>`).join("")}
         </div>
-      </div>`;
-
-    inspectorBody.querySelectorAll('[data-inspector-open-case]').forEach((b) => {
-      b.addEventListener('click', () => openCaseModal(Number(b.getAttribute('data-inspector-open-case'))));
-    });
-    inspectorBody.querySelectorAll('[data-jump-tool]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const found = ALL_TOOLS_FLAT.find((t) => t.name === b.getAttribute('data-jump-tool'));
-        if (!found) return;
-        selectedTool = found;
-        if (activeCategory !== 'all' && activeCategory !== found.categoryId) {
-          activeCategory = 'all';
-          updateToolboxFilterStates();
-          renderToolboxMatrix(false);
-        }
-        renderInspectorTool(selectedTool);
-        renderMobileToolbox();
-        syncToolboxChipStates();
-      });
-    });
-  }
-
-  function syncToolboxChipStates() {
-    const related = findRelatedTools(selectedTool);
-    toolboxMatrixWrap.querySelectorAll('[data-tool-name]').forEach((btn) => {
-      const name = btn.getAttribute('data-tool-name');
-      const isSel = Boolean(selectedTool && selectedTool.name === name);
-      const isRel = Boolean(selectedTool && !isSel && related.has(name));
-      const isDimmed = Boolean(selectedTool && !isSel && !isRel);
-      btn.setAttribute('data-selected', String(isSel));
-      btn.setAttribute('data-related', String(isRel));
-      btn.setAttribute('data-dimmed', String(isDimmed));
-    });
-    toolboxMatrixWrap.querySelectorAll('[data-module-card]').forEach((card) => {
-      const catId = card.getAttribute('data-module-card');
-      const hasSel = Boolean(selectedTool && selectedTool.categoryId === catId);
-      card.setAttribute('data-module-active', String(hasSel));
-    });
-  }
-
-  function renderToolboxMatrix(animate = false) {
-    const visibleCats = activeCategory === 'all' ? TOOLBOX_DATA : TOOLBOX_DATA.filter((c) => c.id === activeCategory);
-    const related = findRelatedTools(selectedTool);
-
-    toolboxMatrixWrap.innerHTML = visibleCats
-      .map((cat, idx) => {
-        const meta = TOOLBOX_META[cat.id] || { sub: '', icon: '' };
-        const hasSel = Boolean(selectedTool && selectedTool.categoryId === cat.id);
-        const uniqueProjects = new Set(cat.tools.flatMap((t) => t.projects)).size;
-
-        return `
+      </div>`,Ge.querySelectorAll("[data-inspector-open-case]").forEach(s=>{s.addEventListener("click",()=>Se(Number(s.getAttribute("data-inspector-open-case"))))}),Ge.querySelectorAll("[data-jump-tool]").forEach(s=>{s.addEventListener("click",()=>{const d=be.find(g=>g.name===s.getAttribute("data-jump-tool"));d&&(G=d,se!=="all"&&se!==d.categoryId&&(se="all",bt(),vt(!1)),ht(G),fe(),He())})})}function He(){const e=gt(G);et.querySelectorAll("[data-tool-name]").forEach(t=>{const o=t.getAttribute("data-tool-name"),a=!!(G&&G.name===o),i=!!(G&&!a&&e.has(o)),n=!!(G&&!a&&!i);t.setAttribute("data-selected",String(a)),t.setAttribute("data-related",String(i)),t.setAttribute("data-dimmed",String(n))}),et.querySelectorAll("[data-module-card]").forEach(t=>{const o=t.getAttribute("data-module-card"),a=!!(G&&G.categoryId===o);t.setAttribute("data-module-active",String(a))})}function vt(e=!1){const t=se==="all"?oe:oe.filter(a=>a.id===se),o=gt(G);et.innerHTML=t.map((a,i)=>{const n=ge[a.id]||{sub:"",icon:""},s=!!(G&&G.categoryId===a.id),d=new Set(a.tools.flatMap(g=>g.projects)).size;return`
         <div
-          data-module-card="${cat.id}"
-          data-module-active="${hasSel}"
-          class="toolbox-module-card rounded-xl md:rounded-2xl bg-graphite/55 border border-white/[0.07] p-3.5 md:p-5 flex flex-col justify-between gap-3 md:gap-4 ${animate && !prefersReducedMotion ? 'filter-card-enter' : ''}"
-          style="--filter-delay: ${idx * 45}ms; border-top: 2px solid ${meta.color || '#C6F135'}66;"
+          data-module-card="${a.id}"
+          data-module-active="${s}"
+          class="toolbox-module-card rounded-xl md:rounded-2xl bg-graphite/55 border border-white/[0.07] p-3.5 md:p-5 flex flex-col justify-between gap-3 md:gap-4 ${e&&!R?"filter-card-enter":""}"
+          style="--filter-delay: ${i*45}ms; border-top: 2px solid ${n.color||"#C6F135"}66;"
         >
           <div class="space-y-3 md:space-y-3.5">
             <div class="flex items-center md:items-start justify-between gap-2.5 md:gap-3 border-b border-white/[0.08] pb-2.5 md:pb-3">
               <div class="flex items-center md:items-start gap-2.5 md:gap-3 min-w-0">
-                <span class="toolbox-mod-icon w-7 h-7 md:w-8 md:h-8 rounded-lg flex items-center justify-center shrink-0" style="color:${meta.color || '#C6F135'}; background:${meta.color || '#C6F135'}16;" aria-hidden="true">
-                  ${meta.icon}
+                <span class="toolbox-mod-icon w-7 h-7 md:w-8 md:h-8 rounded-lg flex items-center justify-center shrink-0" style="color:${n.color||"#C6F135"}; background:${n.color||"#C6F135"}16;" aria-hidden="true">
+                  ${n.icon}
                 </span>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 font-mono text-[10.5px] md:text-[11px]">
-                    <span class="text-ink font-semibold tracking-wider truncate">${cat.label}</span>
+                    <span class="text-ink font-semibold tracking-wider truncate">${a.label}</span>
                   </div>
-                  <p class="hidden md:block text-[11px] text-muted mt-0.5 leading-snug">${meta.sub}</p>
+                  <p class="hidden md:block text-[11px] text-muted mt-0.5 leading-snug">${n.sub}</p>
                 </div>
               </div>
               <div class="flex flex-col items-end gap-1 shrink-0 font-mono">
-                <span class="text-[9.5px] md:text-[10px] font-semibold" style="color:${meta.color || '#C6F135'};">${cat.code}</span>
+                <span class="text-[9.5px] md:text-[10px] font-semibold" style="color:${n.color||"#C6F135"};">${a.code}</span>
                 <span class="hidden md:block toolbox-mod-led w-1.5 h-1.5 rounded-full"></span>
               </div>
             </div>
 
             <div class="flex flex-wrap gap-2">
-              ${cat.tools.map((tool) => {
-                const isSel = Boolean(selectedTool && selectedTool.name === tool.name);
-                const isRel = Boolean(selectedTool && !isSel && related.has(tool.name));
-                const isDimmed = Boolean(selectedTool && !isSel && !isRel);
-                const isCore = tool.tier === 'core';
-                return `
+              ${a.tools.map(g=>{const y=!!(G&&G.name===g.name),T=!!(G&&!y&&o.has(g.name)),A=!!(G&&!y&&!T),B=g.tier==="core";return`
                   <button
                     type="button"
-                    data-tool-cat="${cat.id}"
-                    data-tool-name="${tool.name}"
-                    data-selected="${isSel}"
-                    data-related="${isRel}"
-                    data-dimmed="${isDimmed}"
-                    class="tool-chip min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-carbon/90 border ${isCore ? 'border-white/15' : 'border-white/[0.08]'} font-mono text-[11px] md:text-xs text-ink hover:border-limeTech/70"
+                    data-tool-cat="${a.id}"
+                    data-tool-name="${g.name}"
+                    data-selected="${y}"
+                    data-related="${T}"
+                    data-dimmed="${A}"
+                    class="tool-chip min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-carbon/90 border ${B?"border-white/15":"border-white/[0.08]"} font-mono text-[11px] md:text-xs text-ink hover:border-limeTech/70"
                   >
-                    <span class="tool-chip__dot w-1.5 h-1.5 rounded-full shrink-0 ${isCore ? 'bg-limeTech' : 'bg-white/30'}" aria-hidden="true"></span>
-                    <span>${tool.name}</span>
-                    <span class="hidden md:inline tool-chip__count text-[9.5px] opacity-55 tabular-nums">·${tool.projects.length}</span>
-                  </button>`;
-              }).join('')}
+                    <span class="tool-chip__dot w-1.5 h-1.5 rounded-full shrink-0 ${B?"bg-limeTech":"bg-white/30"}" aria-hidden="true"></span>
+                    <span>${g.name}</span>
+                    <span class="hidden md:inline tool-chip__count text-[9.5px] opacity-55 tabular-nums">·${g.projects.length}</span>
+                  </button>`}).join("")}
             </div>
           </div>
 
           <div class="hidden md:flex pt-2.5 border-t border-white/[0.07] items-center justify-between font-mono text-[9.5px] text-muted uppercase tracking-wider">
-            <span>${String(cat.tools.length).padStart(2, '0')} ITENS</span>
-            <span class="text-ink/80">${uniqueProjects} ${uniqueProjects === 1 ? 'CASE' : 'CASES'}</span>
+            <span>${String(a.tools.length).padStart(2,"0")} ITENS</span>
+            <span class="text-ink/80">${d} ${d===1?"CASE":"CASES"}</span>
           </div>
-        </div>`;
-      })
-      .join('');
-
-    toolboxMatrixWrap.querySelectorAll('[data-tool-name]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const found = ALL_TOOLS_FLAT.find(
-          (t) => t.categoryId === btn.getAttribute('data-tool-cat') && t.name === btn.getAttribute('data-tool-name')
-        );
-        if (!found) return;
-        if (selectedTool && selectedTool.name === found.name) {
-          selectedTool = null;
-          renderInspectorDefault(true);
-        } else {
-          selectedTool = found;
-          renderInspectorTool(selectedTool);
-        }
-        renderMobileToolbox();
-        syncToolboxChipStates();
-      });
-    });
-  }
-
-  resetToolBtn.addEventListener('click', () => {
-    selectedTool = null;
-    renderInspectorDefault(true);
-    renderMobileToolbox();
-    syncToolboxChipStates();
-  });
-
-  renderToolboxFilters();
-  renderInspectorDefault(false);
-  renderToolboxMatrix(false);
-  renderMobileToolbox();
-
-  /* ==========================================================================
-     17b. MATRIZ COMPLEMENTAR — CURSOS, CERTIFICAÇÕES & ATIVIDADES
-     ========================================================================== */
-  (function initDifferentialsMatrix() {
-    const shell = document.getElementById('diff-matrix-shell');
-    const grid = document.getElementById('diff-matrix-grid');
-    const eyebrowEl = document.getElementById('diff-matrix-eyebrow');
-    const tagEl = document.getElementById('diff-matrix-tag');
-    const progressEl = document.getElementById('diff-matrix-progress');
-    if (!shell || !grid) return;
-
-    const modeBtns = Array.from(shell.querySelectorAll('[data-diff-mode]'));
-    const MODE_ORDER = ['cursos', 'certs', 'atividades'];
-    const CYCLE_MS = 5500;
-
-    const MODES = {
-      cursos: {
-        eyebrow: 'FORMAÇÃO // CURSOS',
-        tag: 'CONCLUÍDOS',
-        items: [
-          {
-            cat: 'GOOGLE · 2026',
-            title: 'Google AI Professional',
-            desc: 'Formação em 8 módulos pela Coursera focada em fundamentos, produtividade e aplicação prática de inteligência artificial.',
-            sub: 'Coursera · 8 módulos',
-            status: 'Concluído',
-            color: '#C6F135',
-            pulse: false
-          }
-        ]
-      },
-      certs: {
-        eyebrow: 'TRILHA // CERTIFICAÇÕES',
-        tag: 'EM PREPARO',
-        items: [
-          {
-            cat: 'GITHUB · PROVA OFICIAL',
-            title: 'GitHub Foundations',
-            desc: 'Preparação para a certificação oficial de Git, versionamento, fluxos colaborativos e boas práticas no GitHub.',
-            sub: 'Git · Fluxo · Colaboração',
-            status: 'Em preparo',
-            color: '#38BDF8',
-            pulse: true
-          }
-        ]
-      },
-      atividades: {
-        eyebrow: 'COMPLEMENTARES // ATIVIDADES',
-        tag: 'EXTENSÃO & EVENTOS',
-        items: [
-          { cat: '2023 · 2024', title: 'Palestras & Oficinas', sub: 'IFMG Itabirito · Oficina OP', color: '#C6F135', pulse: false },
-          { cat: 'EXPOSIÇÃO · 2023', title: 'Rio Innovation Week', sub: 'Equipe Bitmind · Píer Mauá', color: '#38BDF8', pulse: false },
-          { cat: 'FINALISTA · 2023', title: 'V Olimpíada Inovação', sub: 'IFMG · Projeto Íris · 240h', color: '#F59E0B', pulse: false },
-          { cat: 'HACKATHON · 2026', title: 'NASA Space Apps', sub: 'Maratona Global · Bitmindop', color: '#A78BFA', pulse: false }
-        ]
-      }
-    };
-
-    let currentIdx = 0;
-    let elapsedMs = 0;
-    let isPointerHover = false;
-    let inView = false;
-    let hasAnimatedEntrance = false;
-
-    function syncProgressBar() {
-      if (!progressEl) return;
-      if (prefersReducedMotion) {
-        progressEl.style.transform = 'scaleX(1)';
-        return;
-      }
-      const ratio = clamp(elapsedMs / CYCLE_MS, 0, 1);
-      progressEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    }
-
-    function renderMode(modeKey, animate = true) {
-      const data = MODES[modeKey];
-      if (!data) return;
-      currentIdx = MODE_ORDER.indexOf(modeKey);
-      elapsedMs = 0;
-      if (eyebrowEl) eyebrowEl.textContent = data.eyebrow;
-      if (tagEl) tagEl.textContent = data.tag;
-
-      modeBtns.forEach((btn) => {
-        const active = btn.getAttribute('data-diff-mode') === modeKey;
-        btn.setAttribute('data-active', String(active));
-        btn.setAttribute('aria-selected', String(active));
-      });
-
-      const isSingle = data.items.length === 1;
-      grid.innerHTML = data.items
-        .map((item, idx) => {
-          if (isSingle) {
-            return `
+        </div>`}).join(""),et.querySelectorAll("[data-tool-name]").forEach(a=>{a.addEventListener("click",()=>{const i=be.find(n=>n.categoryId===a.getAttribute("data-tool-cat")&&n.name===a.getAttribute("data-tool-name"));i&&(G&&G.name===i.name?(G=null,Me(!0)):(G=i,ht(G)),fe(),He())})})}mt.addEventListener("click",()=>{G=null,Me(!0),fe(),He()}),va(),Me(!1),vt(!1),fe(),(function(){const e=document.getElementById("diff-matrix-shell"),t=document.getElementById("diff-matrix-grid"),o=document.getElementById("diff-matrix-eyebrow"),a=document.getElementById("diff-matrix-tag"),i=document.getElementById("diff-matrix-progress");if(!e||!t)return;const n=Array.from(e.querySelectorAll("[data-diff-mode]")),s=["cursos","certs","atividades"],d=5500,g={cursos:{eyebrow:"FORMAÇÃO // CURSOS",tag:"CONCLUÍDOS",items:[{cat:"GOOGLE · 2026",title:"Google AI Professional",desc:"Formação em 8 módulos pela Coursera focada em fundamentos, produtividade e aplicação prática de inteligência artificial.",sub:"Coursera · 8 módulos",status:"Concluído",color:"#C6F135",pulse:!1}]},certs:{eyebrow:"TRILHA // CERTIFICAÇÕES",tag:"EM PREPARO",items:[{cat:"GITHUB · PROVA OFICIAL",title:"GitHub Foundations",desc:"Preparação para a certificação oficial de Git, versionamento, fluxos colaborativos e boas práticas no GitHub.",sub:"Git · Fluxo · Colaboração",status:"Em preparo",color:"#38BDF8",pulse:!0}]},atividades:{eyebrow:"COMPLEMENTARES // ATIVIDADES",tag:"EXTENSÃO & EVENTOS",items:[{cat:"2023 · 2024",title:"Palestras & Oficinas",sub:"IFMG Itabirito · Oficina OP",color:"#C6F135",pulse:!1},{cat:"EXPOSIÇÃO · 2023",title:"Rio Innovation Week",sub:"Equipe Bitmind · Píer Mauá",color:"#38BDF8",pulse:!1},{cat:"FINALISTA · 2023",title:"V Olimpíada Inovação",sub:"IFMG · Projeto Íris · 240h",color:"#F59E0B",pulse:!1},{cat:"HACKATHON · 2026",title:"NASA Space Apps",sub:"Maratona Global · Bitmindop",color:"#A78BFA",pulse:!1}]}};let y=0,T=0,A=!1,B=!1,M=!1;function q(){if(!i)return;if(R){i.style.transform="scaleX(1)";return}const I=Z(T/d,0,1);i.style.transform=`scaleX(${I.toFixed(4)})`}function r(I,k=!0){const C=g[I];if(!C)return;y=s.indexOf(I),T=0,o&&(o.textContent=C.eyebrow),a&&(a.textContent=C.tag),n.forEach(S=>{const U=S.getAttribute("data-diff-mode")===I;S.setAttribute("data-active",String(U)),S.setAttribute("aria-selected",String(U))});const z=C.items.length===1;t.innerHTML=C.items.map((S,U)=>z?`
               <div
-                class="diff-tile ${animate && !prefersReducedMotion ? 'is-entering ' : ''}col-span-2 h-full min-h-[202px] flex flex-col justify-between gap-3 p-4 rounded-xl bg-carbon border hairline-dark"
-                style="border-top:2px solid ${item.color}; --diff-delay:0ms;"
+                class="diff-tile ${k&&!R?"is-entering ":""}sm:col-span-2 h-full min-h-[180px] sm:min-h-[202px] flex flex-col justify-between gap-3 p-4 rounded-xl bg-carbon border hairline-dark"
+                style="border-top:2px solid ${S.color}; --diff-delay:0ms;"
               >
                 <div class="space-y-2">
-                  <div class="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-wider" style="color:${item.color};">
-                    <span class="font-semibold">${item.cat}</span>
-                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-semibold text-[8.5px]" style="border-color:${item.color}55; background:${item.color}14;">
-                      <span class="w-1.5 h-1.5 rounded-full ${item.pulse ? 'acad-node-pulse' : ''}" style="background:${item.color};"></span>
-                      <span>${item.status || item.cat}</span>
+                  <div class="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-wider" style="color:${S.color};">
+                    <span class="font-semibold">${S.cat}</span>
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-semibold text-[8.5px]" style="border-color:${S.color}55; background:${S.color}14;">
+                      <span class="w-1.5 h-1.5 rounded-full ${S.pulse?"acad-node-pulse":""}" style="background:${S.color};"></span>
+                      <span>${S.status||S.cat}</span>
                     </span>
                   </div>
-                  <div class="font-display text-base sm:text-[17px] font-extrabold text-ink leading-snug">${item.title}</div>
-                  ${item.desc ? `<p class="text-xs text-ink/75 leading-relaxed">${item.desc}</p>` : ''}
+                  <div class="font-display text-base sm:text-[17px] font-extrabold text-ink leading-snug">${S.title}</div>
+                  ${S.desc?`<p class="text-xs text-ink/75 leading-relaxed">${S.desc}</p>`:""}
                 </div>
-                <div class="pt-2.5 border-t hairline-dark flex items-center justify-between gap-2 font-mono text-[9.5px] text-muted">
-                  <span class="truncate">${item.sub}</span>
-                  <span class="shrink-0 uppercase tracking-wider" style="color:${item.color};">${item.pulse ? 'EM ANDAMENTO' : 'NO ACERVO'}</span>
+                <div class="pt-2.5 border-t hairline-dark flex items-center justify-between gap-1.5 sm:gap-2 font-mono text-[9px] min-[360px]:text-[9.5px] text-muted">
+                  <span class="truncate">${S.sub}</span>
+                  <span class="shrink-0 uppercase tracking-wider" style="color:${S.color};">${S.pulse?"EM ANDAMENTO":"NO ACERVO"}</span>
                 </div>
-              </div>`;
-          }
-
-          return `
+              </div>`:`
             <div
-              class="diff-tile ${animate && !prefersReducedMotion ? 'is-entering ' : ''}h-full min-h-[96px] flex flex-col justify-between gap-2 p-3 rounded-lg bg-carbon border hairline-dark"
-              style="border-top:2px solid ${item.color}; --diff-delay:${idx * 55}ms;"
+              class="diff-tile ${k&&!R?"is-entering ":""}h-full min-h-[84px] sm:min-h-[96px] flex flex-col justify-between gap-2 p-3 rounded-lg bg-carbon border hairline-dark"
+              style="border-top:2px solid ${S.color}; --diff-delay:${U*55}ms;"
             >
               <div class="space-y-1">
-                <div class="flex items-center justify-between gap-1 font-mono text-[9px] uppercase tracking-wider" style="color:${item.color};">
-                  <span class="truncate font-semibold">${item.cat}</span>
-                  <span class="w-1.5 h-1.5 rounded-full shrink-0 ${item.pulse ? 'acad-node-pulse' : ''}" style="background:${item.color};"></span>
+                <div class="flex items-center justify-between gap-1 font-mono text-[9px] uppercase tracking-wider" style="color:${S.color};">
+                  <span class="truncate font-semibold">${S.cat}</span>
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0 ${S.pulse?"acad-node-pulse":""}" style="background:${S.color};"></span>
                 </div>
-                <div class="font-display text-[12.5px] font-bold text-ink leading-snug">${item.title}</div>
+                <div class="font-display text-[12.5px] font-bold text-ink leading-snug">${S.title}</div>
               </div>
-              <div class="font-mono text-[9.5px] text-muted truncate">${item.sub}</div>
-            </div>`;
-        })
-        .join('');
-
-      syncProgressBar();
-    }
-
-    const cycleLoop = createLoop((dt) => {
-      if (prefersReducedMotion || !inView || document.hidden || isPointerHover) return;
-      elapsedMs += dt;
-      if (elapsedMs >= CYCLE_MS) {
-        const nextMode = MODE_ORDER[(currentIdx + 1) % MODE_ORDER.length];
-        renderMode(nextMode, true);
-      } else {
-        syncProgressBar();
-      }
-    });
-
-    modeBtns.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        if (e.detail > 0) btn.blur();
-        isPointerHover = false;
-        renderMode(btn.getAttribute('data-diff-mode'), true);
-        if (!prefersReducedMotion && inView && !cycleLoop.running) cycleLoop.start();
-      });
-    });
-
-    if (isFinePointer && canHover) {
-      shell.addEventListener('pointerenter', (e) => {
-        if (e.pointerType === 'mouse') isPointerHover = true;
-      });
-      shell.addEventListener('pointerleave', () => {
-        isPointerHover = false;
-      });
-    }
-
-    bindVisibility(shell, (visible) => {
-      inView = visible;
-      if (visible) {
-        isPointerHover = false;
-        elapsedMs = 0;
-        if (!hasAnimatedEntrance) {
-          hasAnimatedEntrance = true;
-          renderMode(MODE_ORDER[currentIdx], true);
-        } else {
-          syncProgressBar();
-        }
-        if (!prefersReducedMotion) cycleLoop.start();
-      } else {
-        cycleLoop.stop();
-      }
-    }, '0px');
-
-    renderMode(MODE_ORDER[0], false);
-  })();
-
-  /* ==========================================================================
-     18. PRINCÍPIOS — MANIFESTO EDITORIAL ABERTO & ÍNDICE TIPOGRÁFICO (10)
-     ========================================================================== */
-  (function initPrinciplesEditorial() {
-    const reader = document.getElementById('principles-editorial-reader');
-    const authorRail = document.getElementById('principles-author-rail');
-    const segDotsWrap = document.getElementById('principles-progress-dots');
-    const ambientWash = document.getElementById('principles-ambient-wash');
-    const liveCounter = document.getElementById('principles-live-counter');
-    const prevBtn = document.getElementById('principles-prev-btn');
-    const nextBtn = document.getElementById('principles-next-btn');
-    if (!reader || !PRINCIPLES.length) return;
-
-    const total = PRINCIPLES.length;
-    const totalPadded = String(total).padStart(2, '0');
-    let activeIdx = 0;
-
-    if (authorRail) {
-      authorRail.innerHTML = PRINCIPLES.map(
-        (item, idx) => `
+              <div class="font-mono text-[9.5px] text-muted truncate">${S.sub}</div>
+            </div>`).join(""),q()}const x=De(I=>{if(!(R||!B||document.hidden||A))if(T+=I,T>=d){const k=s[(y+1)%s.length];r(k,!0)}else q()});n.forEach(I=>{I.addEventListener("click",k=>{k.detail>0&&I.blur(),A=!1,r(I.getAttribute("data-diff-mode"),!0),!R&&B&&!x.running&&x.start()})}),de&&Ee&&(e.addEventListener("pointerenter",I=>{I.pointerType==="mouse"&&(A=!0)}),e.addEventListener("pointerleave",()=>{A=!1})),Oe(e,I=>{B=I,I?(A=!1,T=0,M?q():(M=!0,r(s[y],!0)),R||x.start()):x.stop()},"0px"),r(s[0],!1)})(),(function(){const e=document.getElementById("principles-editorial-reader"),t=document.getElementById("principles-author-rail"),o=document.getElementById("principles-progress-dots"),a=document.getElementById("principles-ambient-wash"),i=document.getElementById("principles-live-counter"),n=document.getElementById("principles-prev-btn"),s=document.getElementById("principles-next-btn");if(!e||!je.length)return;const d=je.length,g=String(d).padStart(2,"0");let y=0;t&&(t.innerHTML=je.map((r,x)=>`
           <button
             type="button"
             role="tab"
-            aria-selected="${idx === 0}"
-            data-principle-pill="${idx}"
-            data-active="${idx === 0}"
-            style="--pill-accent:${item.accent};"
+            aria-selected="${x===0}"
+            data-principle-pill="${x}"
+            data-active="${x===0}"
+            style="--pill-accent:${r.accent};"
             class="principle-row-btn shrink-0 lg:shrink text-left flex items-center justify-between gap-3 whitespace-nowrap"
           >
             <span class="inline-flex items-center gap-2.5 min-w-0">
               <span class="principle-row-dot shrink-0" aria-hidden="true"></span>
-              <span class="hidden lg:inline font-mono text-[10px] text-muted/70 tabular-nums shrink-0">${item.index}</span>
+              <span class="hidden lg:inline font-mono text-[10px] text-muted/70 tabular-nums shrink-0">${r.index}</span>
               <span class="principle-row-name font-display text-[13px] lg:text-[14px] font-semibold tracking-tight truncate">
-                <span class="lg:hidden">${item.author.split(' ').length > 2 ? item.author.split(' ').slice(-1)[0] : item.author}</span>
-                <span class="hidden lg:inline">${item.author}</span>
+                <span class="lg:hidden">${r.author.split(" ").length>2?r.author.split(" ").slice(-1)[0]:r.author}</span>
+                <span class="hidden lg:inline">${r.author}</span>
               </span>
             </span>
-            <span class="hidden lg:inline font-mono text-[9px] uppercase tracking-[0.14em] text-muted/65 shrink-0">${item.discipline}</span>
-          </button>`
-      ).join('');
-    }
-
-    if (segDotsWrap) {
-      segDotsWrap.innerHTML = PRINCIPLES.map(
-        (item, idx) => `
+            <span class="hidden lg:inline font-mono text-[9px] uppercase tracking-[0.14em] text-muted/65 shrink-0">${r.discipline}</span>
+          </button>`).join("")),o&&(o.innerHTML=je.map((r,x)=>`
           <button
             type="button"
-            data-principle-seg="${idx}"
-            data-active="${idx === 0}"
-            style="--seg-accent:${item.accent};"
+            data-principle-seg="${x}"
+            data-active="${x===0}"
+            style="--seg-accent:${r.accent};"
             class="principle-seg-btn"
-            aria-label="Ir para ${item.author}"
+            aria-label="Ir para ${r.author}"
           >
             <span class="principle-seg-bar"></span>
-          </button>`
-      ).join('');
-    }
-
-    const pills = authorRail ? Array.from(authorRail.querySelectorAll('[data-principle-pill]')) : [];
-    const segs = segDotsWrap ? Array.from(segDotsWrap.querySelectorAll('[data-principle-seg]')) : [];
-
-    function renderEditorial(idx, animate = true, scrollMobTab = false) {
-      activeIdx = (idx + total) % total;
-      const item = PRINCIPLES[activeIdx];
-
-      if (ambientWash) {
-        ambientWash.style.setProperty('--p-accent', item.accent);
-      }
-
-      if (liveCounter) {
-        liveCounter.textContent = `${item.index} / ${totalPadded}`;
-        liveCounter.style.color = item.accent;
-      }
-
-      reader.innerHTML = `
+          </button>`).join(""));const T=t?Array.from(t.querySelectorAll("[data-principle-pill]")):[],A=o?Array.from(o.querySelectorAll("[data-principle-seg]")):[];function B(r,x=!0,I=!1){y=(r+d)%d;const k=je[y];if(a&&a.style.setProperty("--p-accent",k.accent),i&&(i.textContent=`${k.index} / ${g}`,i.style.color=k.accent),e.innerHTML=`
         <article
-          class="principle-open-stage ${animate && !prefersReducedMotion ? 'principle-open-enter ' : ''}space-y-6 sm:space-y-7 py-1"
-          style="--p-accent:${item.accent};"
+          class="principle-open-stage ${x&&!R?"principle-open-enter ":""}space-y-6 sm:space-y-7 py-1"
+          style="--p-accent:${k.accent};"
         >
           <div class="flex items-center gap-3 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.15em]">
-            <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${item.accent}; box-shadow: 0 0 10px ${item.accent};"></span>
-            <span class="font-semibold" style="color:${item.accent};">${item.discipline} · ${item.theme}</span>
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${k.accent}; box-shadow: 0 0 10px ${k.accent};"></span>
+            <span class="font-semibold" style="color:${k.accent};">${k.discipline} · ${k.theme}</span>
             <span class="h-[1px] flex-1 bg-white/[0.08]" aria-hidden="true"></span>
-            <span class="text-muted/75 tabular-nums shrink-0">${item.index}</span>
+            <span class="text-muted/75 tabular-nums shrink-0">${k.index}</span>
           </div>
 
           <blockquote class="space-y-4 sm:space-y-5">
             <p class="font-display text-[1.45rem] sm:text-[1.85rem] lg:text-[2.25rem] font-bold text-ink leading-[1.24] tracking-[-0.025em]">
-              ${item.quote}
+              ${k.quote}
             </p>
             <footer class="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1">
-              <span class="font-mono text-xs sm:text-[13px] tracking-[0.12em] uppercase font-semibold" style="color:${item.accent};">
-                — ${item.author}
+              <span class="font-mono text-xs sm:text-[13px] tracking-[0.12em] uppercase font-semibold" style="color:${k.accent};">
+                ${k.author}
               </span>
               <span class="font-mono text-[10px] text-muted/75 uppercase tracking-[0.12em]">
-                ${item.role}
+                ${k.role}
               </span>
             </footer>
           </blockquote>
@@ -4717,614 +1225,30 @@
               NOTA // LR
             </div>
             <p class="sm:col-span-9 text-[13px] sm:text-[14px] text-ink/80 leading-relaxed">
-              ${item.note}
+              ${k.note}
             </p>
           </div>
-        </article>`;
-
-      pills.forEach((pill, i) => {
-        const isAct = i === activeIdx;
-        pill.setAttribute('data-active', String(isAct));
-        pill.setAttribute('aria-selected', String(isAct));
-      });
-
-      segs.forEach((seg, i) => {
-        seg.setAttribute('data-active', String(i === activeIdx));
-      });
-
-      if (scrollMobTab && authorRail && window.innerWidth < 1024) {
-        const activePill = pills[activeIdx];
-        if (activePill) {
-          const targetLeft = activePill.offsetLeft - (authorRail.clientWidth - activePill.offsetWidth) / 2;
-          authorRail.scrollTo({ left: Math.max(0, targetLeft), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-        }
-      }
-    }
-
-    pills.forEach((pill) => {
-      pill.addEventListener('click', () => {
-        const nextIdx = Number(pill.getAttribute('data-principle-pill'));
-        if (nextIdx === activeIdx) return;
-        renderEditorial(nextIdx, true, true);
-      });
-    });
-
-    segs.forEach((seg) => {
-      seg.addEventListener('click', () => {
-        const nextIdx = Number(seg.getAttribute('data-principle-seg'));
-        if (nextIdx === activeIdx) return;
-        renderEditorial(nextIdx, true, true);
-      });
-    });
-
-    if (prevBtn) prevBtn.addEventListener('click', () => renderEditorial(activeIdx - 1, true, true));
-    if (nextBtn) nextBtn.addEventListener('click', () => renderEditorial(activeIdx + 1, true, true));
-
-    // Suporte a deslize suave no mobile dentro da área de leitura
-    let touchStartX = 0;
-    let touchStartY = 0;
-    reader.addEventListener('touchstart', (e) => {
-      if (!e.touches.length) return;
-      touchStartX = e.touches[0].clientX;
-      touchStartY = e.touches[0].clientY;
-    }, { passive: true });
-    reader.addEventListener('touchend', (e) => {
-      if (!e.changedTouches.length) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-        renderEditorial(activeIdx + (dx < 0 ? 1 : -1), true, true);
-      }
-    }, { passive: true });
-
-    renderEditorial(0, false, false);
-  })();
-
-  /* ==========================================================================
-     19. CENTRAL DE CONTATO — CÓPIA DE E-MAIL E RESUMO TÉCNICO DINÂMICO
-     ========================================================================== */
-  function copyTextToClipboard(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
-    }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return Promise.resolve(ok);
-    } catch {
-      return Promise.resolve(false);
-    }
-  }
-
-  function triggerCopyEmail(labelEl, resetText = 'Copiar e-mail') {
-    const email = 'contato@luizrioga.com';
-    copyTextToClipboard(email).then((copied) => {
-      if (copied) {
-        if (labelEl) labelEl.textContent = 'Copiado ✓';
-        showToast('contato@luizrioga.com copiado.');
-        setTimeout(() => { if (labelEl) labelEl.textContent = resetText; }, 2200);
-      } else {
-        showToast('contato@luizrioga.com');
-      }
-    });
-  }
-
-  const copyEmailBtn = document.getElementById('copy-email-btn');
-  const copyEmailLabel = document.getElementById('copy-email-label');
-  if (copyEmailBtn) {
-    copyEmailBtn.addEventListener('click', () => triggerCopyEmail(copyEmailLabel, 'Copiar e-mail'));
-  }
-
-  const mobileCopyEmailBtn = document.getElementById('mobile-copy-email-btn');
-  if (mobileCopyEmailBtn) {
-    mobileCopyEmailBtn.addEventListener('click', () => triggerCopyEmail(mobileCopyEmailBtn, 'Copiar e-mail'));
-  }
-
-  const copySummaryBtn = document.getElementById('copy-summary-btn');
-  const copySummaryLabel = document.getElementById('copy-summary-label');
-  if (copySummaryBtn) {
-    const casesListText = PROJECTS
-      .map((p) => `${p.index}) ${p.name}`)
-      .join('; ');
-    const RECRUITER_BRIEF = [
-      'LUIZ RIOGA — Engenharia de Controle e Automação (UFOP · Escola de Minas — 4 de 10 períodos concluídos · 5º em curso) | Técnico em Automação Industrial (IFMG · Estudante Destaque 2023)',
-      'Experiência: 2+ anos na Actech — Jovem Aprendiz (Jun/2024–Dez/2025), Estagiário de Embalagem & Expedição (Fev/2026) e efetivação como Analista de Processos.',
-      `Cases documentados (${String(PROJECTS.length).padStart(2, '0')}): ${casesListText}.`,
-      'Disponibilidade: aberto a novos projetos, estágios e propostas (remoto ou híbrido a partir de Ouro Preto/MG).',
-      'Portfólio: https://luizrioga.com | Contato: contato@luizrioga.com | LinkedIn: https://www.linkedin.com/in/luiz-rioga/ | GitHub: https://github.com/luizrioga'
-    ].join('\n');
-
-    copySummaryBtn.addEventListener('click', () => {
-      copyTextToClipboard(RECRUITER_BRIEF).then((copied) => {
-        if (copied) {
-          if (copySummaryLabel) copySummaryLabel.textContent = 'Resumo copiado ✓';
-          showToast('Resumo técnico e contatos copiados.');
-          setTimeout(() => { if (copySummaryLabel) copySummaryLabel.textContent = 'Copiar Resumo'; }, 2400);
-        } else {
-          showToast('contato@luizrioga.com');
-        }
-      });
-    });
-  }
-
-  /* ==========================================================================
-     20. GALERIA 3D ANIMADA DE CERTIFICADOS (DUAS LINHAS SEMPRE ATIVAS)
-     ========================================================================== */
-  (function initCertificatesCarousel3D() {
-    const viewport = document.getElementById('certs-3d-viewport');
-    const plane = document.getElementById('certs-3d-plane');
-    const topTrack = document.getElementById('certs-track-top');
-    const bottomTrack = document.getElementById('certs-track-bottom');
-    const toggleBtn = document.getElementById('certs-play-toggle');
-    const toggleLabel = document.getElementById('certs-play-label');
-    const toggleDot = document.getElementById('certs-play-dot');
-    if (!viewport || !plane || !topTrack || !bottomTrack) return;
-
-    function buildCard(cert, isClone) {
-      return `
+        </article>`,T.forEach((C,z)=>{const S=z===y;C.setAttribute("data-active",String(S)),C.setAttribute("aria-selected",String(S))}),A.forEach((C,z)=>{C.setAttribute("data-active",String(z===y))}),I&&t&&window.innerWidth<1024){const C=T[y];if(C){const z=C.offsetLeft-(t.clientWidth-C.offsetWidth)/2;t.scrollTo({left:Math.max(0,z),behavior:R?"auto":"smooth"})}}}T.forEach(r=>{r.addEventListener("click",()=>{const x=Number(r.getAttribute("data-principle-pill"));x!==y&&B(x,!0,!0)})}),A.forEach(r=>{r.addEventListener("click",()=>{const x=Number(r.getAttribute("data-principle-seg"));x!==y&&B(x,!0,!0)})}),n&&n.addEventListener("click",()=>B(y-1,!0,!0)),s&&s.addEventListener("click",()=>B(y+1,!0,!0));let M=0,q=0;e.addEventListener("touchstart",r=>{r.touches.length&&(M=r.touches[0].clientX,q=r.touches[0].clientY)},{passive:!0}),e.addEventListener("touchend",r=>{if(!r.changedTouches.length)return;const x=r.changedTouches[0].clientX-M,I=r.changedTouches[0].clientY-q;Math.abs(x)>42&&Math.abs(x)>Math.abs(I)*1.2&&B(y+(x<0?1:-1),!0,!0)},{passive:!0}),B(0,!1,!1)})();function Ht(e){if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(e).then(()=>!0).catch(()=>!1);try{const t=document.createElement("textarea");t.value=e,t.setAttribute("readonly",""),t.style.position="fixed",t.style.opacity="0",document.body.appendChild(t),t.select();const o=document.execCommand("copy");return document.body.removeChild(t),Promise.resolve(o)}catch{return Promise.resolve(!1)}}function _t(e,t="Copiar e-mail"){Ht("contato@luizrioga.com").then(o=>{o?(e&&(e.textContent="Copiado ✓"),xe("contato@luizrioga.com copiado."),setTimeout(()=>{e&&(e.textContent=t)},2200)):xe("contato@luizrioga.com")})}const Vt=document.getElementById("copy-email-btn"),Ea=document.getElementById("copy-email-label");Vt&&Vt.addEventListener("click",()=>_t(Ea,"Copiar e-mail"));const Et=document.getElementById("mobile-copy-email-btn");Et&&Et.addEventListener("click",()=>_t(Et,"Copiar e-mail"));const Wt=document.getElementById("copy-summary-btn"),tt=document.getElementById("copy-summary-label");if(Wt){const e=Q.map(o=>`${o.index}) ${o.name}`).join("; "),t=["LUIZ RIOGA · Engenharia de Controle e Automação (UFOP · Escola de Minas: 4 de 10 períodos concluídos · 5º em curso) | Técnico em Automação Industrial (IFMG · Estudante Destaque 2023)","Experiência: 2+ anos na Actech: Jovem Aprendiz (Jun/2024–Dez/2025), Estagiário de Embalagem & Expedição (Fev/2026) e efetivação como Analista de Processos.",`Cases documentados (${String(Q.length).padStart(2,"0")}): ${e}.`,"Disponibilidade: aberto a novos projetos, estágios e propostas (remoto ou híbrido a partir de Ouro Preto/MG).","Portfólio: https://luizrioga.com | Contato: contato@luizrioga.com | LinkedIn: https://www.linkedin.com/in/luiz-rioga/ | GitHub: https://github.com/luizrioga"].join(`
+`);Wt.addEventListener("click",()=>{Ht(t).then(o=>{o?(tt&&(tt.textContent="Resumo copiado ✓"),xe("Resumo técnico e contatos copiados."),setTimeout(()=>{tt&&(tt.textContent="Copiar Resumo")},2400)):xe("contato@luizrioga.com")})})}(function(){const e=document.getElementById("certs-3d-viewport"),t=document.getElementById("certs-3d-plane"),o=document.getElementById("certs-track-top"),a=document.getElementById("certs-track-bottom"),i=document.getElementById("certs-play-toggle"),n=document.getElementById("certs-play-label"),s=document.getElementById("certs-play-dot");if(!e||!t||!o||!a)return;function d(c,u){return`
         <article
           class="cert-card"
-          ${isClone ? 'aria-hidden="true"' : ''}
+          ${u?'aria-hidden="true"':""}
         >
           <div class="cert-card__meta">
-            <span class="cert-card__code">${cert.code}</span>
-            <span class="cert-card__year">${cert.year}</span>
+            <span class="cert-card__code">${c.code}</span>
+            <span class="cert-card__year">${c.year}</span>
           </div>
           <div class="cert-card__thumb">
-            <img src="${cert.src}" alt="Certificado ${cert.title}" loading="lazy" decoding="async" />
+            <img src="${c.src}" alt="Certificado ${c.title}" width="${c.w}" height="${c.h}" loading="lazy" decoding="async" />
           </div>
           <div class="cert-card__body">
-            <h4 class="cert-card__title">${cert.title}</h4>
-            <p class="cert-card__sub">${cert.sub}</p>
+            <h4 class="cert-card__title">${c.title}</h4>
+            <p class="cert-card__sub">${c.sub}</p>
           </div>
-        </article>`;
-    }
-
-    function populateTrack(trackEl, list) {
-      if (!list.length) return 0;
-      if (prefersReducedMotion) {
-        trackEl.innerHTML = list.map((c) => buildCard(c, false)).join('');
-        return 0;
-      }
-      trackEl.innerHTML =
-        list.map((c) => buildCard(c, false)).join('') +
-        list.map((c) => buildCard(c, true)).join('') +
-        list.map((c) => buildCard(c, true)).join('');
-      return list.length;
-    }
-
-    let topHalfCount = 0;
-    let botHalfCount = 0;
-
-    function mountCertificates(allCerts) {
-      if (!Array.isArray(allCerts) || !allCerts.length) return;
-      const splitIdx = Math.ceil(allCerts.length / 2);
-      const topList = allCerts.slice(0, splitIdx);
-      const botList = allCerts.length > 1 ? allCerts.slice(splitIdx) : topList;
-      topHalfCount = populateTrack(topTrack, topList);
-      botHalfCount = populateTrack(bottomTrack, botList);
-    }
-
-    mountCertificates(CERTIFICATES);
-
-    let userPaused = false;
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', () => {
-        userPaused = viewport.getAttribute('data-paused') !== 'true';
-        viewport.setAttribute('data-paused', String(userPaused));
-        toggleBtn.setAttribute('aria-pressed', String(userPaused));
-        if (toggleLabel) toggleLabel.textContent = userPaused ? 'Retomar 3D' : 'Pausar 3D';
-        if (toggleDot) {
-          toggleDot.classList.toggle('bg-limeTech', !userPaused);
-          toggleDot.classList.toggle('bg-muted', userPaused);
-        }
-      });
-    }
-
-    let activeCardEl = null;
-    function setCardFocus(card) {
-      if (activeCardEl === card) return;
-      if (activeCardEl) activeCardEl.classList.remove('is-cert-active');
-      activeCardEl = card;
-      if (activeCardEl) {
-        activeCardEl.classList.add('is-cert-active');
-        viewport.classList.add('is-card-focused');
-      } else {
-        viewport.classList.remove('is-card-focused');
-      }
-    }
-
-    if (isFinePointer && canHover) {
-      viewport.addEventListener('pointerover', (e) => {
-        if (e.pointerType !== 'mouse') return;
-        const card = e.target.closest('.cert-card');
-        if (card) setCardFocus(card);
-      });
-      viewport.addEventListener('pointerout', (e) => {
-        if (e.pointerType !== 'mouse') return;
-        const related = e.relatedTarget;
-        const nextCard = related && related.closest ? related.closest('.cert-card') : null;
-        if (!nextCard || !viewport.contains(nextCard)) setCardFocus(null);
-      });
-    }
-    viewport.addEventListener('focusin', (e) => {
-      const card = e.target.closest('.cert-card');
-      if (card) setCardFocus(card);
-    });
-    viewport.addEventListener('focusout', (e) => {
-      const related = e.relatedTarget;
-      const nextCard = related && related.closest ? related.closest('.cert-card') : null;
-      if (!nextCard || !viewport.contains(nextCard)) setCardFocus(null);
-    });
-
-    if (prefersReducedMotion) return;
-
-    viewport.classList.add('is-js-driven');
-    const topRow = topTrack.parentElement;
-    const botRow = bottomTrack.parentElement;
-
-    let topPeriod = 1800;
-    let botPeriod = 1500;
-    let topX = 0;
-    let botX = -botPeriod * 0.5;
-
-    function measurePeriods() {
-      const tFirst = topTrack.children[0];
-      const tMid = topTrack.children[topHalfCount];
-      if (tFirst && tMid) {
-        const w = tMid.offsetLeft - tFirst.offsetLeft;
-        if (w > 100) topPeriod = w;
-      }
-      const bFirst = bottomTrack.children[0];
-      const bMid = bottomTrack.children[botHalfCount];
-      if (bFirst && bMid) {
-        const w = bMid.offsetLeft - bFirst.offsetLeft;
-        if (w > 100) botPeriod = w;
-      }
-      topX = ((topX % topPeriod) - topPeriod) % topPeriod;
-      botX = ((botX % botPeriod) - botPeriod) % botPeriod;
-    }
-
-    let topRowHovered = false;
-    let botRowHovered = false;
-    if (isFinePointer && canHover) {
-      if (topRow) {
-        topRow.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') topRowHovered = true; });
-        topRow.addEventListener('pointerleave', () => { topRowHovered = false; });
-      }
-      if (botRow) {
-        botRow.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') botRowHovered = true; });
-        botRow.addEventListener('pointerleave', () => { botRowHovered = false; });
-      }
-    }
-
-    const getPlaneBase = () => (window.innerWidth <= 768
-      ? { rx: 5.5, ry: -6, rz: -1.4, sc: 1.02 }
-      : { rx: 9, ry: -11, rz: -2.2, sc: 1.04 });
-    let base = getPlaneBase();
-    let ptrRx = 0, ptrRy = 0;
-    let curRx = base.rx, curRy = base.ry;
-
-    if (isFinePointer && canHover) {
-      viewport.addEventListener('pointermove', (e) => {
-        if (e.pointerType !== 'mouse') return;
-        const rect = viewport.getBoundingClientRect();
-        const nx = clamp((e.clientX - rect.left) / rect.width - 0.5, -0.5, 0.5);
-        const ny = clamp((e.clientY - rect.top) / rect.height - 0.5, -0.5, 0.5);
-        ptrRx = -ny * 6.5;
-        ptrRy = nx * 8;
-      });
-      viewport.addEventListener('pointerleave', () => {
-        ptrRx = 0;
-        ptrRy = 0;
-      });
-    }
-
-    const BASE_TOP_SPEED = 34;
-    const BASE_BOT_SPEED = 30;
-    let scrollBoost = 0;
-    let scrollLean = 0;
-    let playMul = 1;
-    let topHoverMul = 1;
-    let botHoverMul = 1;
-
-    const loop = createLoop((dt) => {
-      const dtSec = dt / 1000;
-      const vel = readScrollVelocity();
-
-      const targetBoost = clamp(Math.abs(vel) * 2.15, 0, 3.8);
-      const boostRate = targetBoost > scrollBoost ? 0.018 : 0.0042;
-      scrollBoost += (targetBoost - scrollBoost) * (1 - Math.exp(-dt * boostRate));
-
-      const targetLean = clamp(vel * 1.45, -2.4, 2.4);
-      scrollLean += (targetLean - scrollLean) * (1 - Math.exp(-dt * 0.007));
-
-      const brakeK = 1 - Math.exp(-dt * 0.009);
-      playMul += ((userPaused ? 0 : 1) - playMul) * brakeK;
-      topHoverMul += ((topRowHovered ? 0 : 1) - topHoverMul) * brakeK;
-      botHoverMul += ((botRowHovered ? 0 : 1) - botHoverMul) * brakeK;
-
-      const speedFactor = (1 + scrollBoost) * playMul;
-      const topStep = BASE_TOP_SPEED * speedFactor * topHoverMul * dtSec;
-      const botStep = BASE_BOT_SPEED * speedFactor * botHoverMul * dtSec;
-
-      if (topStep > 0.001) {
-        topX -= topStep;
-        if (topX <= -topPeriod) topX += topPeriod;
-        topTrack.style.transform = `translate3d(${topX.toFixed(2)}px, 0, 0)`;
-      }
-      if (botStep > 0.001) {
-        botX += botStep;
-        if (botX >= 0) botX -= botPeriod;
-        bottomTrack.style.transform = `translate3d(${botX.toFixed(2)}px, 0, 0)`;
-      }
-
-      const tiltK = 1 - Math.exp(-dt * 0.0065);
-      const tgtRx = base.rx + ptrRx + scrollLean;
-      const tgtRy = base.ry + ptrRy;
-      curRx += (tgtRx - curRx) * tiltK;
-      curRy += (tgtRy - curRy) * tiltK;
-      plane.style.transform = `rotateX(${curRx.toFixed(2)}deg) rotateY(${curRy.toFixed(2)}deg) rotateZ(${base.rz}deg) scale(${base.sc})`;
-    });
-
-    const onResize = () => {
-      base = getPlaneBase();
-      measurePeriods();
-    };
-    new ResizeObserver(onResize).observe(viewport);
-    measurePeriods();
-    topTrack.style.transform = `translate3d(${topX.toFixed(2)}px, 0, 0)`;
-    bottomTrack.style.transform = `translate3d(${botX.toFixed(2)}px, 0, 0)`;
-
-    bindVisibility(viewport, (visible) => (visible ? loop.start() : loop.stop()), '80px');
-  })();
-
-  /* ==========================================================================
-     21. SEGREDOS INTERATIVOS & RECOMPENSA DE EXPLORAÇÃO (100% PT-BR)
-     ========================================================================== */
-  (function initExplorerEasterEggs() {
-    const rewardBtn = document.getElementById('explorer-reward-btn');
-    const pillLabel = document.getElementById('explorer-pill-label');
-    const modal = document.getElementById('explorer-modal');
-    const modalBody = document.getElementById('explorer-modal-body');
-    const modalClose = document.getElementById('explorer-modal-close');
-    const brandLink = document.getElementById('top-brand-link');
-    const coordsBtn = document.getElementById('outside-coords-trigger');
-    const hudChip = document.getElementById('blueprint-hud-chip');
-    const hudReadout = document.getElementById('blueprint-hud-readout');
-    const hudOffBtn = document.getElementById('blueprint-hud-off');
-    if (!rewardBtn || !modal || !modalBody) return;
-
-    const startTime = Date.now();
-    const visitedSections = new Set(['intro']);
-    const openedCases = new Set();
-    const secrets = {
-      blueprint: false,
-      orbit: false,
-      serra: false
-    };
-    let reachedEndOnce = false;
-    let blueprintActive = false;
-
-    function countSecrets() {
-      return Object.values(secrets).filter(Boolean).length;
-    }
-
-    function updatePill() {
-      const found = countSecrets();
-      if (pillLabel) {
-        pillLabel.textContent = found === 3
-          ? 'ACESSO MÁXIMO · 3/3 ★'
-          : `SINAL DECODIFICADO · ${found}/3`;
-      }
-      rewardBtn.classList.toggle('is-unlocked', reachedEndOnce || found > 0);
-    }
-
-    function launchOrbitalBurst(originX = window.innerWidth * 0.5, originY = window.innerHeight * 0.45) {
-      if (prefersReducedMotion) return;
-      const c = document.createElement('canvas');
-      c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:120;';
-      const dpr = capDPR(2);
-      c.width = Math.floor(window.innerWidth * dpr);
-      c.height = Math.floor(window.innerHeight * dpr);
-      document.body.appendChild(c);
-      const ctx = c.getContext('2d');
-      ctx.scale(dpr, dpr);
-
-      const colors = ['#C6F135', '#38BDF8', '#F59E0B', '#F3F4F0'];
-      const parts = Array.from({ length: 48 }, (_, i) => {
-        const ang = (Math.PI * 2 * i) / 48 + (Math.random() - 0.5) * 0.25;
-        const spd = 120 + Math.random() * 260;
-        return {
-          x: originX,
-          y: originY,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - 45,
-          size: 2 + Math.random() * 2.8,
-          color: colors[i % colors.length],
-          life: 0,
-          max: 0.9 + Math.random() * 0.55
-        };
-      });
-
-      let last = performance.now();
-      function step(now) {
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-        let alive = 0;
-        parts.forEach((p) => {
-          p.life += dt;
-          if (p.life >= p.max) return;
-          alive++;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.vy += 240 * dt;
-          p.vx *= 0.98;
-          const alpha = 1 - p.life / p.max;
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = p.color;
-          ctx.fillRect(p.x, p.y, p.size, p.size);
-        });
-        if (alive > 0) requestAnimationFrame(step);
-        else c.remove();
-      }
-      requestAnimationFrame(step);
-    }
-
-    function updateBlueprintHudReadout() {
-      if (!blueprintActive || !hudReadout) return;
-      const docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      const pct = Math.round((window.scrollY / docH) * 100);
-      hudReadout.textContent = `MODO PLANTA · ${window.innerWidth}×${window.innerHeight} · ${pct}%`;
-    }
-
-    function setBlueprintMode(enabled) {
-      blueprintActive = Boolean(enabled);
-      document.body.classList.toggle('blueprint-mode', blueprintActive);
-      if (hudChip) hudChip.classList.toggle('hidden', !blueprintActive);
-      if (blueprintActive) {
-        secrets.blueprint = true;
-        updateBlueprintHudReadout();
-        updatePill();
-      }
-    }
-
-    window.addEventListener('scroll', updateBlueprintHudReadout, { passive: true });
-    window.addEventListener('resize', updateBlueprintHudReadout, { passive: true });
-    if (hudOffBtn) {
-      hudOffBtn.addEventListener('click', () => {
-        setBlueprintMode(false);
-        showToast('Modo Planta desativado.');
-      });
-    }
-
-    function unlockSecret(key, msg, burstX, burstY) {
-      const isNew = !secrets[key];
-      secrets[key] = true;
-      updatePill();
-      showToast(msg);
-      launchOrbitalBurst(burstX, burstY);
-      if (modal.getAttribute('data-open') === 'true') renderExplorerModal();
-      return isNew;
-    }
-
-    const trackIds = ['intro', 'thinking', 'works', 'experience', 'academic', 'toolbox', 'principles', 'outside', 'connect'];
-    if ('IntersectionObserver' in window) {
-      const secObs = new IntersectionObserver((entries) => {
-        entries.forEach((en) => {
-          if (!en.isIntersecting) return;
-          const id = en.target.id;
-          if (id) visitedSections.add(id);
-          if (id === 'connect' && !reachedEndOnce) {
-            reachedEndOnce = true;
-            updatePill();
-          }
-        });
-      }, { threshold: 0.25 });
-      trackIds.forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) secObs.observe(el);
-      });
-    }
-
-    window.addEventListener('portfolio:case-opened', (e) => {
-      if (e.detail && e.detail.id) openedCases.add(e.detail.id);
-    });
-
-    if (brandLink) {
-      let tapCount = 0;
-      let tapTimer = null;
-      brandLink.addEventListener('click', (e) => {
-        tapCount++;
-        clearTimeout(tapTimer);
-        tapTimer = setTimeout(() => { tapCount = 0; }, 1400);
-        if (tapCount >= 5) {
-          e.preventDefault();
-          tapCount = 0;
-          setBlueprintMode(!blueprintActive);
-          unlockSecret(
-            'blueprint',
-            blueprintActive ? 'SEGREDO 1/3 · Modo Planta ativado!' : 'Modo Planta desativado.',
-            120,
-            40
-          );
-        }
-      });
-    }
-
-    let keyBuf = '';
-    const konami = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
-    let konamiIdx = 0;
-    window.addEventListener('keydown', (e) => {
-      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-      const k = e.key;
-      if (k === konami[konamiIdx] || k.toLowerCase() === konami[konamiIdx]) {
-        konamiIdx++;
-        if (konamiIdx === konami.length) {
-          konamiIdx = 0;
-          unlockSecret('orbit', 'SEGREDO 2/3 · Transmissão orbital desbloqueada!');
-          return;
-        }
-      } else {
-        konamiIdx = k === konami[0] ? 1 : 0;
-      }
-
-      if (k.length === 1 && /[a-z]/i.test(k)) {
-        keyBuf = (keyBuf + k.toLowerCase()).slice(-8);
-        if (keyBuf.endsWith('orbit') || keyBuf.endsWith('iris')) {
-          keyBuf = '';
-          unlockSecret('orbit', 'SEGREDO 2/3 · Código Bitmind decodificado!');
-        }
-      }
-    });
-
-    if (coordsBtn) {
-      coordsBtn.addEventListener('click', (e) => {
-        const rect = coordsBtn.getBoundingClientRect();
-        unlockSecret(
-          'serra',
-          'SEGREDO 3/3 · 20°23\'08"S 43°30\'13"W · Ouro Preto validado!',
-          rect.left + rect.width * 0.5,
-          rect.top
-        );
-      });
-    }
-
-    function formatElapsed() {
-      const sec = Math.max(1, Math.floor((Date.now() - startTime) / 1000));
-      const m = String(Math.floor(sec / 60)).padStart(2, '0');
-      const s = String(sec % 60).padStart(2, '0');
-      return `${m}:${s}`;
-    }
-
-    function renderExplorerModal() {
-      const secCount = Math.min(8, Math.max(1, visitedSections.size - (visitedSections.has('intro') ? 1 : 0)));
-      const found = countSecrets();
-      const totalCasesPadded = String(PROJECTS.length).padStart(2, '0');
-      const badgeTitle = found === 3
-        ? 'Explorador Completo · Nível Máximo'
-        : reachedEndOnce
-          ? 'Leitura Completa · Fim da Jornada'
-          : 'Explorador em Rota';
-
-      const secretRows = [
-        { ok: secrets.blueprint, code: 'SEG.01', title: 'Modo Planta (Grade Técnica)', hint: 'Clique 5× rápido em "LUIZ RIOGA" no topo.' },
-        { ok: secrets.orbit, code: 'SEG.02', title: 'Transmissão Orbital', hint: 'Digite IRIS no teclado (ou use a sequência de setas).' },
-        { ok: secrets.serra, code: 'SEG.03', title: 'Coordenadas da Serra', hint: 'Clique na altitude de Ouro Preto na seção 07.CAMPO.' }
-      ];
-
-      modalBody.innerHTML = `
+        </article>`}function g(c,u){return u.length?R?(c.innerHTML=u.map(L=>d(L,!1)).join(""),0):(c.innerHTML=u.map(L=>d(L,!1)).join("")+u.map(L=>d(L,!0)).join("")+u.map(L=>d(L,!0)).join(""),u.length):0}let y=0,T=0;function A(c){if(!Array.isArray(c)||!c.length)return;const u=Math.ceil(c.length/2),L=c.slice(0,u),j=c.length>1?c.slice(u):L;y=g(o,L),T=g(a,j)}A(Bt);let B=!1;i&&i.addEventListener("click",()=>{B=e.getAttribute("data-paused")!=="true",e.setAttribute("data-paused",String(B)),i.setAttribute("aria-pressed",String(B)),n&&(n.textContent=B?"Retomar 3D":"Pausar 3D"),s&&(s.classList.toggle("bg-limeTech",!B),s.classList.toggle("bg-muted",B))});let M=null;function q(c){M!==c&&(M&&M.classList.remove("is-cert-active"),M=c,M?(M.classList.add("is-cert-active"),e.classList.add("is-card-focused")):e.classList.remove("is-card-focused"))}if(de&&Ee&&(e.addEventListener("pointerover",c=>{if(c.pointerType!=="mouse")return;const u=c.target.closest(".cert-card");u&&q(u)}),e.addEventListener("pointerout",c=>{if(c.pointerType!=="mouse")return;const u=c.relatedTarget,L=u&&u.closest?u.closest(".cert-card"):null;(!L||!e.contains(L))&&q(null)})),e.addEventListener("focusin",c=>{const u=c.target.closest(".cert-card");u&&q(u)}),e.addEventListener("focusout",c=>{const u=c.relatedTarget,L=u&&u.closest?u.closest(".cert-card"):null;(!L||!e.contains(L))&&q(null)}),R)return;e.classList.add("is-js-driven");const r=o.parentElement,x=a.parentElement;let I=1800,k=1500,C=0,z=-k*.5;function S(){const c=o.children[0],u=o.children[y];if(c&&u){const K=u.offsetLeft-c.offsetLeft;K>100&&(I=K)}const L=a.children[0],j=a.children[T];if(L&&j){const K=j.offsetLeft-L.offsetLeft;K>100&&(k=K)}C=(C%I-I)%I,z=(z%k-k)%k}let U=!1,W=!1;de&&Ee&&(r&&(r.addEventListener("pointerenter",c=>{c.pointerType==="mouse"&&(U=!0)}),r.addEventListener("pointerleave",()=>{U=!1})),x&&(x.addEventListener("pointerenter",c=>{c.pointerType==="mouse"&&(W=!0)}),x.addEventListener("pointerleave",()=>{W=!1})));const J=()=>window.innerWidth<=768?{rx:5.5,ry:-6,rz:-1.4,sc:1.02}:{rx:9,ry:-11,rz:-2.2,sc:1.04};let H=J(),w=0,F=0,O=H.rx,v=H.ry;de&&Ee&&(e.addEventListener("pointermove",c=>{if(c.pointerType!=="mouse")return;const u=e.getBoundingClientRect(),L=Z((c.clientX-u.left)/u.width-.5,-.5,.5);w=-Z((c.clientY-u.top)/u.height-.5,-.5,.5)*6.5,F=L*8}),e.addEventListener("pointerleave",()=>{w=0,F=0}));const m=34,f=30;let $=0,P=0,D=1,N=1,l=1;const b=De(c=>{const u=c/1e3,L=Qt(),j=Z(Math.abs(L)*2.15,0,3.8),K=j>$?.018:.0042;$+=(j-$)*(1-Math.exp(-c*K));const ee=Z(L*1.45,-2.4,2.4);P+=(ee-P)*(1-Math.exp(-c*.007));const ne=1-Math.exp(-c*.009);D+=((B?0:1)-D)*ne,N+=((U?0:1)-N)*ne,l+=((W?0:1)-l)*ne;const re=(1+$)*D,ae=m*re*N*u,Ie=f*re*l*u;ae>.001&&(C-=ae,C<=-I&&(C+=I),o.style.transform=`translate3d(${C.toFixed(2)}px, 0, 0)`),Ie>.001&&(z+=Ie,z>=0&&(z-=k),a.style.transform=`translate3d(${z.toFixed(2)}px, 0, 0)`);const ie=1-Math.exp(-c*.0065),he=H.rx+w+P,Be=H.ry+F;O+=(he-O)*ie,v+=(Be-v)*ie,t.style.transform=`rotateX(${O.toFixed(2)}deg) rotateY(${v.toFixed(2)}deg) rotateZ(${H.rz}deg) scale(${H.sc})`}),E=()=>{H=J(),S()};new ResizeObserver(E).observe(e),S(),o.style.transform=`translate3d(${C.toFixed(2)}px, 0, 0)`,a.style.transform=`translate3d(${z.toFixed(2)}px, 0, 0)`,Oe(e,c=>c?b.start():b.stop(),"80px")})(),(function(){const e=document.getElementById("explorer-reward-btn"),t=document.getElementById("explorer-pill-label"),o=document.getElementById("explorer-modal"),a=document.getElementById("explorer-modal-body"),i=document.getElementById("explorer-modal-close"),n=document.getElementById("top-brand-link"),s=document.getElementById("outside-coords-trigger"),d=document.getElementById("blueprint-hud-chip"),g=document.getElementById("blueprint-hud-readout"),y=document.getElementById("blueprint-hud-off");if(!e||!o||!a)return;const T=Date.now(),A=new Set(["intro"]),B=new Set,M={blueprint:!1,orbit:!1,serra:!1};let q=!1,r=!1;function x(){return Object.values(M).filter(Boolean).length}function I(){const m=x();t&&(t.textContent=m===3?"ACESSO MÁXIMO · 3/3 ★":`SINAL DECODIFICADO · ${m}/3`),e.classList.toggle("is-unlocked",q||m>0)}function k(m=window.innerWidth*.5,f=window.innerHeight*.45){if(R)return;const $=document.createElement("canvas");$.style.cssText="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:120;";const P=Pe(2);$.width=Math.floor(window.innerWidth*P),$.height=Math.floor(window.innerHeight*P),document.body.appendChild($);const D=$.getContext("2d");D.scale(P,P);const N=["#C6F135","#38BDF8","#F59E0B","#F3F4F0"],l=Array.from({length:48},(c,u)=>{const L=Math.PI*2*u/48+(Math.random()-.5)*.25,j=120+Math.random()*260;return{x:m,y:f,vx:Math.cos(L)*j,vy:Math.sin(L)*j-45,size:2+Math.random()*2.8,color:N[u%N.length],life:0,max:.9+Math.random()*.55}});let b=performance.now();function E(c){const u=Math.min(.05,(c-b)/1e3);b=c,D.clearRect(0,0,window.innerWidth,window.innerHeight);let L=0;l.forEach(j=>{if(j.life+=u,j.life>=j.max)return;L++,j.x+=j.vx*u,j.y+=j.vy*u,j.vy+=240*u,j.vx*=.98;const K=1-j.life/j.max;D.globalAlpha=K,D.fillStyle=j.color,D.fillRect(j.x,j.y,j.size,j.size)}),L>0?requestAnimationFrame(E):$.remove()}requestAnimationFrame(E)}function C(){if(!r||!g)return;const m=Math.max(1,document.documentElement.scrollHeight-window.innerHeight),f=Math.round(window.scrollY/m*100);g.textContent=`MODO PLANTA · ${window.innerWidth}×${window.innerHeight} · ${f}%`}function z(m){r=!!m,document.body.classList.toggle("blueprint-mode",r),d&&d.classList.toggle("hidden",!r),r&&(M.blueprint=!0,C(),I())}window.addEventListener("scroll",C,{passive:!0}),window.addEventListener("resize",C,{passive:!0}),y&&y.addEventListener("click",()=>{z(!1),xe("Modo Planta desativado.")});function S(m,f,$,P){const D=!M[m];return M[m]=!0,I(),xe(f),k($,P),o.getAttribute("data-open")==="true"&&F(),D}const U=["intro","thinking","works","experience","academic","toolbox","principles","outside","connect"];if("IntersectionObserver"in window){const m=new IntersectionObserver(f=>{f.forEach($=>{if(!$.isIntersecting)return;const P=$.target.id;P&&A.add(P),P==="connect"&&!q&&(q=!0,I())})},{threshold:.25});U.forEach(f=>{const $=document.getElementById(f);$&&m.observe($)})}if(window.addEventListener("portfolio:case-opened",m=>{m.detail&&m.detail.id&&B.add(m.detail.id)}),n){let m=0,f=null;n.addEventListener("click",$=>{m++,clearTimeout(f),f=setTimeout(()=>{m=0},1400),m>=5&&($.preventDefault(),m=0,z(!r),S("blueprint",r?"SEGREDO 1/3 · Modo Planta ativado!":"Modo Planta desativado.",120,40))})}let W="";const J=["ArrowUp","ArrowUp","ArrowDown","ArrowDown","ArrowLeft","ArrowRight","ArrowLeft","ArrowRight","b","a"];let H=0;window.addEventListener("keydown",m=>{if(m.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(m.target.tagName))return;const f=m.key;if(f===J[H]||f.toLowerCase()===J[H]){if(H++,H===J.length){H=0,S("orbit","SEGREDO 2/3 · Transmissão orbital desbloqueada!");return}}else H=f===J[0]?1:0;f.length===1&&/[a-z]/i.test(f)&&(W=(W+f.toLowerCase()).slice(-8),(W.endsWith("orbit")||W.endsWith("iris"))&&(W="",S("orbit","SEGREDO 2/3 · Código Bitmind decodificado!")))}),s&&s.addEventListener("click",m=>{const f=s.getBoundingClientRect();S("serra",`SEGREDO 3/3 · 20°23'08"S 43°30'13"W · Ouro Preto validado!`,f.left+f.width*.5,f.top)});function w(){const m=Math.max(1,Math.floor((Date.now()-T)/1e3)),f=String(Math.floor(m/60)).padStart(2,"0"),$=String(m%60).padStart(2,"0");return`${f}:${$}`}function F(){const m=Math.min(8,Math.max(1,A.size-(A.has("intro")?1:0))),f=x(),$=String(Q.length).padStart(2,"0"),P=f===3?"Explorador Completo · Nível Máximo":q?"Leitura Completa · Fim da Jornada":"Explorador em Rota",D=[{ok:M.blueprint,code:"SEG.01",title:"Modo Planta (Grade Técnica)",hint:'Clique 5× rápido em "LUIZ RIOGA" no topo.'},{ok:M.orbit,code:"SEG.02",title:"Transmissão Orbital",hint:"Digite IRIS no teclado (ou use a sequência de setas)."},{ok:M.serra,code:"SEG.03",title:"Coordenadas da Serra",hint:"Clique na altitude de Ouro Preto na seção 07.CAMPO."}];a.innerHTML=`
         <div class="space-y-2">
           <div class="font-mono text-[10px] uppercase tracking-widest text-[#38BDF8]">OBRIGADO POR EXPLORAR COM ATENÇÃO</div>
-          <h3 id="explorer-modal-title" class="font-display text-2xl sm:text-3xl font-extrabold text-ink leading-tight">${badgeTitle}</h3>
+          <h3 id="explorer-modal-title" class="font-display text-2xl sm:text-3xl font-extrabold text-ink leading-tight">${P}</h3>
           <p class="text-xs sm:text-sm text-ink/80 leading-relaxed">
             Pouca gente rola até o rodapé e observa os detalhes de construção. Obrigado por explorar o portfólio até o final.
           </p>
@@ -5332,15 +1256,15 @@
 
         <div class="grid grid-cols-3 gap-2.5 font-mono text-center">
           <div class="p-3 rounded-xl bg-graphite border hairline-dark">
-            <div class="font-display text-xl font-bold text-limeTech tabular-nums">${String(secCount).padStart(2, '0')}/08</div>
+            <div class="font-display text-xl font-bold text-limeTech tabular-nums">${String(m).padStart(2,"0")}/08</div>
             <div class="text-[9px] text-muted uppercase mt-0.5">Seções</div>
           </div>
           <div class="p-3 rounded-xl bg-graphite border hairline-dark">
-            <div class="font-display text-xl font-bold text-[#38BDF8] tabular-nums">${String(openedCases.size).padStart(2, '0')}/${totalCasesPadded}</div>
+            <div class="font-display text-xl font-bold text-[#38BDF8] tabular-nums">${String(B.size).padStart(2,"0")}/${$}</div>
             <div class="text-[9px] text-muted uppercase mt-0.5">Dossiês</div>
           </div>
           <div class="p-3 rounded-xl bg-graphite border hairline-dark">
-            <div class="font-display text-xl font-bold text-[#F59E0B] tabular-nums">${formatElapsed()}</div>
+            <div class="font-display text-xl font-bold text-[#F59E0B] tabular-nums">${w()}</div>
             <div class="text-[9px] text-muted uppercase mt-0.5">Tempo</div>
           </div>
         </div>
@@ -5348,68 +1272,30 @@
         <div class="space-y-2">
           <div class="flex items-center justify-between font-mono text-[10px] uppercase tracking-widest text-muted">
             <span>SEGREDOS INTERATIVOS</span>
-            <span class="text-limeTech font-semibold">${found} / 03 DESBLOQUEADOS</span>
+            <span class="text-limeTech font-semibold">${f} / 03 DESBLOQUEADOS</span>
           </div>
           <div class="space-y-2">
-            ${secretRows.map((r) => `
-              <div class="p-3 rounded-xl bg-graphite border ${r.ok ? 'border-limeTech/45' : 'hairline-dark'} flex items-start justify-between gap-3">
+            ${D.map(N=>`
+              <div class="p-3 rounded-xl bg-graphite border ${N.ok?"border-limeTech/45":"hairline-dark"} flex items-start justify-between gap-3">
                 <div class="space-y-0.5 min-w-0">
                   <div class="flex items-center gap-2 font-mono text-[10px]">
-                    <span class="${r.ok ? 'text-limeTech' : 'text-muted'} font-semibold">${r.code}</span>
-                    <span class="text-ink font-semibold">${r.title}</span>
+                    <span class="${N.ok?"text-limeTech":"text-muted"} font-semibold">${N.code}</span>
+                    <span class="text-ink font-semibold">${N.title}</span>
                   </div>
-                  <p class="text-[11px] text-muted leading-snug">${r.ok ? 'Desbloqueado nesta sessão ✓' : 'Pista: ' + r.hint}</p>
+                  <p class="text-[11px] text-muted leading-snug">${N.ok?"Desbloqueado nesta sessão ✓":"Pista: "+N.hint}</p>
                 </div>
-                <span class="font-mono text-xs ${r.ok ? 'text-limeTech' : 'text-muted/50'} shrink-0">${r.ok ? '★' : '○'}</span>
+                <span class="font-mono text-xs ${N.ok?"text-limeTech":"text-muted/50"} shrink-0">${N.ok?"★":"○"}</span>
               </div>
-            `).join('')}
+            `).join("")}
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <button id="explorer-toggle-blueprint" type="button" class="min-h-[42px] px-4 py-2 rounded-xl bg-limeTech text-inkDark font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#d5ff4d] transition-colors">
-            ${blueprintActive ? 'Desativar Modo Planta' : 'Ativar Modo Planta ⚡'}
+            ${r?"Desativar Modo Planta":"Ativar Modo Planta ⚡"}
           </button>
           <button id="explorer-fire-burst" type="button" class="min-h-[42px] px-4 py-2 rounded-xl bg-graphite border hairline-dark hover:border-[#38BDF8] text-ink hover:text-[#38BDF8] font-mono text-[11px] uppercase tracking-wider transition-colors">
             Disparar Pulso Orbital ✨
           </button>
         </div>
-      `;
-
-      modalBody.querySelector('#explorer-toggle-blueprint')?.addEventListener('click', () => {
-        setBlueprintMode(!blueprintActive);
-        showToast(blueprintActive ? 'Modo Planta ativado!' : 'Modo Planta desativado.');
-        renderExplorerModal();
-      });
-      modalBody.querySelector('#explorer-fire-burst')?.addEventListener('click', () => {
-        launchOrbitalBurst();
-        showToast('Pulso de telemetria disparado!');
-      });
-    }
-
-    function openExplorerModal() {
-      renderExplorerModal();
-      setBackgroundPaused(true);
-      modal.setAttribute('data-open', 'true');
-      modal.setAttribute('aria-hidden', 'false');
-      document.body.style.overflow = 'hidden';
-      launchOrbitalBurst();
-    }
-
-    function closeExplorerModal() {
-      modal.setAttribute('data-open', 'false');
-      modal.setAttribute('aria-hidden', 'true');
-      document.body.style.overflow = '';
-      setBackgroundPaused(false);
-    }
-
-    rewardBtn.addEventListener('click', openExplorerModal);
-    if (modalClose) modalClose.addEventListener('click', closeExplorerModal);
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeExplorerModal();
-    });
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && modal.getAttribute('data-open') === 'true') closeExplorerModal();
-    });
-  })();
-})();
+      `,a.querySelector("#explorer-toggle-blueprint")?.addEventListener("click",()=>{z(!r),xe(r?"Modo Planta ativado!":"Modo Planta desativado."),F()}),a.querySelector("#explorer-fire-burst")?.addEventListener("click",()=>{k(),xe("Pulso de telemetria disparado!")})}function O(){F(),$e(!0),o.setAttribute("data-open","true"),o.setAttribute("aria-hidden","false"),document.body.style.overflow="hidden",k()}function v(){o.setAttribute("data-open","false"),o.setAttribute("aria-hidden","true"),document.body.style.overflow="",$e(!1)}e.addEventListener("click",O),i&&i.addEventListener("click",v),o.addEventListener("click",m=>{m.target===o&&v()}),window.addEventListener("keydown",m=>{m.key==="Escape"&&o.getAttribute("data-open")==="true"&&v()})})()})();

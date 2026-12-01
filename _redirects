@@ -1,0 +1,2 @@
+# Prevent dotfile exposure on Cloudflare Pages (redirects execute before static assets)
+/.gitignore /not-found 302
